@@ -16,6 +16,7 @@ pub use shading::{
 pub use uv_align::{
     IslandDirection, island_directions, rotate_islands, spread, texel_density, uv_islands,
 };
+pub mod axis;
 pub mod camera;
 pub mod curl;
 pub mod inventory;

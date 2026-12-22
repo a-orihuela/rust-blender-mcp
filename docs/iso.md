@@ -20,8 +20,8 @@ board will.
 - Data shared with other objects is copied first (`shared_policy=reject` fails instead), and so is data shared inside the
   model.
 - A character with a skeleton is another matter: see [`character.md`](character.md). Animated models without one are
-  refused. If a constraint or a modifier spoils the result, nothing changes and the error
-  says so.
+  refused. A weapon for a hand is in [`weapon.md`](weapon.md). If a constraint or a
+  modifier spoils the result, nothing changes and the error says so.
 
 ## Seeing it as the board does
 
