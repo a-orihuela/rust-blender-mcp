@@ -726,6 +726,19 @@ fn reads_the_pinned_checksum_of_this_version_only() {
     );
 }
 
+/// Upstream's bridge lacks what this fork adds: with a version and an address
+/// of its own, no checksum or download of upstream's can match.
+#[cfg(test)]
+#[test]
+fn never_takes_the_bridge_of_upstream() {
+    assert!(env!("CARGO_PKG_VERSION").contains("+fork."));
+    assert!(env!("CARGO_PKG_REPOSITORY").contains("/a-orihuela/"));
+    let upstream = env!("CARGO_PKG_VERSION").split('+').next().unwrap();
+    let asset = "bmcp_bridge-windows-x64.pyd";
+    assert!(pinned_sha256(BRIDGE_PINS, upstream, asset).is_some());
+    assert!(pinned_sha256(BRIDGE_PINS, env!("CARGO_PKG_VERSION"), asset).is_none());
+}
+
 #[cfg(test)]
 #[test]
 fn a_launch_ignores_the_file_a_dead_blender_left_under_its_pid() {

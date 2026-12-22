@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 
 const version = process.argv[2];
 if (!version) throw new Error("usage: node npm/pin-bridge.mjs <version>");
-const url = `https://github.com/EL4CTEO/rust-blender-mcp/releases/download/v${version}/SHA256SUMS`;
+const url = `https://github.com/a-orihuela/rust-blender-mcp/releases/download/v${version}/SHA256SUMS`;
 const reply = await fetch(url);
 if (!reply.ok) throw new Error(`${url}: HTTP ${reply.status}`);
 const pins = (await reply.text()).split("\n").filter((line) => /^[0-9a-f]{64} [ *]bmcp_bridge-/.test(line));

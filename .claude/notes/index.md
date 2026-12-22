@@ -33,7 +33,8 @@ Reglas en `CLAUDE.md`; archivos del original modificados, en `FORK.md`.
 - Prueba base sin cambios (`7c11615`, Windows, Blender 5.2, 2026-12-22): unitarias, clippy y 43 e2e, todo pasa.
 - `cargo test` no recompila la DLL del puente: sin el `cargo build` previo, los e2e usan la anterior.
 - `gh` puede apuntar al original: usar siempre `--repo a-orihuela/rust-blender-mcp`.
-- `CARGO_PKG_REPOSITORY` y `crates/server/src/bridge.sha256` apuntan al original: con la DLL junto al `.exe` no se descarga nada.
+- Versión propia `0.6.0+fork.N` (`FORK.md`): `bridge.sha256` sigue siendo del original, así que el fork nunca descarga su puente;
+  sin la DLL junto al `.exe` se detiene y lo dice.
 - «session failed: … (os error 2)» al lanzar: un Blender matado deja `instances/<pid>.json` y Windows reutiliza el pid. Fallo del
   original (lo provoca su propia prueba `sweep_a_dead_instance…`), corregido en `sessions.rs` (`written_by`).
 - No cerrar procesos `blender-mcp.exe` ni `rust-blender-mcp.exe`: son de otras sesiones.

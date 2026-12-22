@@ -3,6 +3,17 @@
 This repository is a modified version of [EL4CTEO/rust-blender-mcp](https://github.com/EL4CTEO/rust-blender-mcp),
 distributed under the same Apache License 2.0 (see `LICENSE`). Forked from upstream commit `7c11615` (0.6.0).
 
+## Versions
+
+`<upstream version>+fork.<n>`, in `Cargo.toml` only: `0.6.0+fork.1` is upstream's 0.6.0 with the first set of changes. Raise
+`n` for each version that is installed, and start again at 1 after merging an upstream release.
+
+A build of the fork uses the bridge library next to its executable. Without one it stops: `bridge.sha256` has upstream's
+checksums, for a version that is never the fork's, so upstream's bridge is not downloaded.
+
+To publish one: merge, `cargo build --release --workspace --locked`, close every Blender window, and
+`target/release/rust-blender-mcp install`. Restart the sessions that had the server open.
+
 ## Files added
 
 - `CLAUDE.md`, `.claude/notes/index.md`, `FORK.md`: working notes of the fork.
@@ -28,6 +39,9 @@ distributed under the same Apache License 2.0 (see `LICENSE`). Forked from upstr
 - `crates/bridge/src/ops/measure.rs`: `islands` says how many pieces are left once coincident vertices are joined.
 - `crates/bridge/src/snapshot.rs`, `crates/bridge/src/ops/exec.rs`, `crates/server/tests/e2e.rs` (its text): vertex
   groups and number of bones in the scene diff; "none detected" says what is not compared.
+- Version and address of the fork: `Cargo.toml`, `Cargo.lock`, `npm/pin-bridge.mjs`,
+  `crates/server/extension/blender_manifest.toml`, `README.md`.
+- `crates/server/src/sessions.rs`: a test that the fork never accepts upstream's bridge.
 - `crates/bridge/src/guard.rs`, `crates/server/src/instructions.md`: guarded scripts cannot call the export operators.
 - For the short definitions and `help`: `crates/server/src/main.rs` (`--definitions`), `crates/server/src/sessions.rs`,
   `crates/server/src/tools.rs`, `crates/server/src/instructions.md`, `crates/server/tests/e2e.rs` (number of tools),
