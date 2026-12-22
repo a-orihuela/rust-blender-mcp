@@ -52,7 +52,7 @@ To publish one: merge, `cargo build --release --workspace --locked`, close every
 - For animated characters: `crates/proto/src/args.rs`, `crates/proto/src/lib.rs` (the `clips` capability),
   `crates/bridge/src/ops/animate.rs`, `crates/bridge/src/ops/material.rs`, `crates/bridge/src/ops/mod.rs`,
   `crates/bridge/src/ops/io.rs` (the helper that removes a scratch import is shared), `crates/server/src/tools.rs`,
-  `crates/server/src/instructions.md`, `README.md`.
+  `crates/server/src/instructions.md`, `crates/server/tests/e2e.rs` (capabilities), `README.md`.
 - Version and address of the fork: `Cargo.toml`, `Cargo.lock`, `npm/pin-bridge.mjs`,
   `crates/server/extension/blender_manifest.toml`, `README.md`.
 - `crates/server/src/sessions.rs`: a test that the fork never accepts upstream's bridge.

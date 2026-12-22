@@ -1317,7 +1317,7 @@ fn batch_atomic_transactions_dry_run_and_revisions() {
     assert_eq!(launched.data["headless"], true, "{}", launched.data);
     assert_eq!(
         launched.data["capabilities"],
-        json!(["batch", "revisions", "rig", "iso"]),
+        json!(["batch", "revisions", "rig", "iso", "clips"]),
         "{}",
         launched.data
     );
