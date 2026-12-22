@@ -697,6 +697,81 @@ fn some_of(names: &[String]) -> String {
     }
 }
 
+/// Frame rates that clips are made at, the usual ones first.
+const RATES: [f64; 10] = [30.0, 24.0, 60.0, 25.0, 50.0, 48.0, 15.0, 12.0, 20.0, 120.0];
+
+/// A key this close to a whole frame, in frames, is meant to be on it.
+const ROUNDING: f64 = 0.01;
+
+/// The first usual rate at which every key falls on a whole frame.
+fn fitting_rate(seconds: &[f64]) -> Option<f64> {
+    RATES.into_iter().find(|rate| {
+        seconds
+            .iter()
+            .all(|t| (t * rate - (t * rate).round()).abs() < ROUNDING)
+    })
+}
+
+/// Files store seconds in single precision, so a key can arrive at frame
+/// 30.99999 and the exporter, which drops fractions, would lose the last one.
+/// Moves such keys to the whole frame, and returns the frame of every key.
+fn settle_keys(curves: &[(Obj<'_>, Obj<'_>)]) -> Result<Vec<f64>, OpErr> {
+    let mut out = Vec::new();
+    for (_, f) in curves {
+        let keys = f.g("keyframe_points")?;
+        let n = keys.len()?;
+        let mut co = foreach_get_f32(&keys, "co", n * 2)?;
+        let mut shift = vec![0f32; n];
+        for (k, by) in co.as_chunks_mut::<2>().0.iter_mut().zip(&mut shift) {
+            let whole = k[0].round();
+            if f64::from((k[0] - whole).abs()) < ROUNDING {
+                *by = whole - k[0];
+                k[0] = whole;
+            }
+            out.push(f64::from(k[0]));
+        }
+        if shift.iter().all(|by| *by == 0.0) {
+            continue;
+        }
+        for attr in ["handle_left", "handle_right"] {
+            let mut at = foreach_get_f32(&keys, attr, n * 2)?;
+            for (h, by) in at.as_chunks_mut::<2>().0.iter_mut().zip(&shift) {
+                h[0] += by;
+            }
+            foreach_set_f32(&keys, attr, &at)?;
+        }
+        foreach_set_f32(&keys, "co", &co)?;
+        f.call_method0("update")?;
+    }
+    Ok(out)
+}
+
+/// What to say of a clip whose ends are not on whole frames of the scene.
+fn rate_warning(py: Python<'_>, name: &str, keys: &[f64]) -> Result<Option<String>, OpErr> {
+    let (from, to) = keys
+        .iter()
+        .fold((f64::MAX, f64::MIN), |(a, b), k| (a.min(*k), b.max(*k)));
+    if keys.is_empty() || (from.fract() == 0.0 && to.fract() == 0.0) {
+        return Ok(None);
+    }
+    let render = bpy(py)?.path("context.scene.render")?;
+    // The importer multiplies by both.
+    let rate = render.f("fps")? * render.f("fps_base")?;
+    let seconds: Vec<f64> = keys.iter().map(|k| k / rate).collect();
+    Ok(Some(format!(
+        "Warning: '{name}' goes from frame {} to {} at the {} fps of the scene, and an export cuts the fraction, so a loop jumps. {}",
+        num(from),
+        num(to),
+        num(rate),
+        match fitting_rate(&seconds) {
+            Some(fits) => format!(
+                "Its keys fit {fits} fps: undo, set animate action=range fps={fits} and import again."
+            ),
+            None => "Its keys fit no usual frame rate: check its end after exporting.".into(),
+        }
+    )))
+}
+
 /// Picks the clip of the imported file and leaves it on the character.
 fn adopt<'py>(
     py: Python<'py>,
@@ -762,6 +837,8 @@ fn adopt<'py>(
     for (coll, f) in repeats {
         coll.call_method1("remove", (f,))?;
     }
+    let keys = settle_keys(&own_curves(&source.action, &source.arm)?)?;
+    notes.extend(rate_warning(py, &name, &keys)?);
     if !lost.is_empty() {
         notes.push(format!(
             "'{name}': left out bones the character does not have: {}.",
@@ -976,6 +1053,19 @@ mod tests {
         );
         assert_eq!(bone_channel("location"), None);
         assert_eq!(bone_channel("pose.bones[\"open"), None);
+    }
+
+    #[test]
+    fn the_rate_of_a_clip_is_found_from_its_keys() {
+        let keys = |rate: f64, last: i32| -> Vec<f64> {
+            (0..=last)
+                .map(|f| f64::from((f64::from(f) / rate) as f32))
+                .collect()
+        };
+        assert_eq!(fitting_rate(&keys(30.0, 31)), Some(30.0));
+        assert_eq!(fitting_rate(&keys(24.0, 1000)), Some(24.0));
+        assert_eq!(fitting_rate(&keys(60.0, 31)), Some(60.0));
+        assert_eq!(fitting_rate(&[0.0, 0.123_4]), None);
     }
 
     #[test]

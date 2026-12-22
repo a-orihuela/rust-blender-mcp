@@ -4,15 +4,25 @@ From the files of an automatic rigger (Meshy, for one) to a single GLB for the g
 Skin weights and hands are in [`rig.md`](rig.md); models without a skeleton, in [`iso.md`](iso.md); weapons, in
 [`weapon.md`](weapon.md).
 
-1. `file action=import path=C:/hero/base.glb`
-2. `animate action=import_clips target=object:Armature replace=true clips=[{"path": "C:/hero/walk.glb"}, {"path": "C:/hero/hit_01.glb", "name": "hit"}]`
-3. `animate action=rest_bones target=object:Armature bones=["*Neck", "*Head"]`, if the head must not nod.
-4. `object action=fit objects=[Armature] options={"height": 1.2, "width": 1.4} location=[0, 0, 0]`
-5. `material action=textures mode=resize max_size=1024`
-6. `file action=export path=C:/out/hero.glb options={"export_image_format": "JPEG", "export_jpeg_quality": 88}`
+1. `animate action=range fps=30`: the frame rate of the files, before anything is imported. Automatic riggers use 30 and a
+   new scene has 24.
+2. `object action=delete objects=[Cube]`, in a new scene: the export takes everything in it. With other things in the
+   scene, give `objects` to the export, the armature included.
+3. `file action=import path=C:/hero/base.glb`
+4. `animate action=import_clips target=object:Armature replace=true clips=[{"path": "C:/hero/walk.glb"}, {"path": "C:/hero/hit_01.glb", "name": "hit"}]`
+5. `animate action=rest_bones target=object:Armature bones=["*Neck", "*Head"]`, if the head must not nod.
+6. The face and the hands, if they need it: see [`rig.md`](rig.md). After the clips, because `stretch` proves the face with
+   one; before `fit`, because closed hands change the width.
+7. `object action=fit objects=[Armature] options={"height": 1.2, "width": 1.4} location=[0, 0, 0]`
+8. `material action=textures mode=resize max_size=1024`
+9. `file action=export path=C:/out/hero.glb verify_reimport=true options={"export_image_format": "JPEG", "export_jpeg_quality": 88}`
 
 Every clip of the character goes into the file, by its name. Check them with `rig action=stretch clip=walk` and by looking
 at them: `set target=object:Armature values={"animation_data.action": "walk"}`, then `look view=frames`.
+
+`look` and `measure` see the character as it stands at the current frame, not in its rest pose, which is what `rig` and
+`fit` work on. To compare with them, or to place a point for `select`, show the rest pose first
+(`set target=armature:Armature values={"pose_position": "REST"}`) and go back to `POSE` before exporting.
 
 ## Clips
 
@@ -26,6 +36,12 @@ at them: `set target=object:Armature values={"animation_data.action": "walk"}`, 
   differs is a warning: that clip will look different.
 - Channels that only repeat where the file had its armature are dropped, because they would undo `fit`. If they really
   move it, they stay and the reply says so.
+- Times become frames at the rate of the scene. A key within rounding error of a whole frame is moved to it. If the clip
+  starts or ends on a fraction the reply warns and names the rate that fits, because the export cuts the fraction and a loop
+  jumps: `undo`, set that rate and import again.
+- `verify_reimport` compares the names of the clips and how many frames they last, besides objects, triangles and
+  materials. It does not compare bones, weights, poses or textures. Clips are not compared when `options` changes how
+  they are written, such as `export_animation_mode` or `export_frame_range`.
 - Without `replace`, the clips that the character has stay. A name in use is refused, never turned into `walk.001`.
 - `rename_clips` also renames the NLA track of the clip, and can swap two names. `target` is optional.
 - `rest_bones` keeps the keys and gives them the rest value; bones still follow their parents. `clips` limits it.

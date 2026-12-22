@@ -67,7 +67,7 @@ const SUMMARIES: &[(&str, &str)] = &[
     ),
     (
         "look",
-        "See the scene as an image without changing it: angles on a sheet (default), scene camera, viewport, frames, free view, section, image files or a comparison. Shadings such as face_orientation, material_id, uv_checker and wireframe expose defects; labels, crop and clip help to see a detail.",
+        "See the scene as an image without changing it: angles on a sheet (default), scene camera, viewport, frames, free view, section, image files or a comparison. Shadings such as face_orientation, material_id, uv_checker and wireframe expose defects, and weights shows a bone's weights or a mask (group); labels, crop and clip help to see a detail.",
     ),
     (
         "material",
@@ -99,7 +99,7 @@ const SUMMARIES: &[(&str, &str)] = &[
     ),
     (
         "rig",
-        "Skeletons and skin weights: create an armature with named bones, add_bones, bind meshes to it (automatic weights, or one bone). On bound meshes: report, stretch (how much a clip deforms a region), normalize, limit, assign, remove, transfer, deform on or off, merge bones; curl closes hands that have no finger bones by bending the mesh. select picks vertices in the rest pose; dry_run only reports. Before repairing a face that deforms, read help tool=rig.",
+        "Skeletons and skin weights: create an armature with named bones, add_bones, bind meshes to it (automatic weights, or one bone). On bound meshes, named in objects (always needed, also by report): report, stretch (how much a clip deforms a region), normalize, limit, assign, remove, transfer, deform on or off, merge bones; curl closes hands that have no finger bones by bending the mesh; mask and remove_mask keep a selection as a vertex group. select picks vertices in the rest pose, also by connected surface; dry_run only reports. Before repairing a face that deforms, read help tool=rig.",
     ),
     (
         "scene",

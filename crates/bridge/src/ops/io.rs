@@ -5,7 +5,7 @@ use super::stat;
 use super::util::{ensure_collection, select_only, update};
 use crate::error::{OpErr, OpResult, describe, invalid};
 use crate::lookup::glob;
-use crate::px::{Obj, Px, Saved, bpy, json_to_py};
+use crate::px::{Obj, Px, Saved, bpy, json_to_py, num};
 use crate::{ctx, kwargs, lookup, snapshot};
 use bmcp_proto::{ExportArgs, ExportPreset, FileAction, FileArgs, ImportArgs, Reply, UndoArgs};
 use pyo3::prelude::*;
@@ -347,6 +347,43 @@ def geometry(objs, evaluated):
             src.to_mesh_clear()
     return count, tris, len(mats)
 
+def clips(objs, alone):
+    """Frames that each clip of these armatures lasts, by name. With alone, also
+    those that the glTF exporter adds for the only armature: the ones not held."""
+    out = {}
+    arms = [o for o in objs if o.type == "ARMATURE" and o.animation_data]
+    single = alone and len([o for o in objs if o.type == "ARMATURE"]) == 1
+    dropped = {i.action for i in getattr(bpy.data.scenes[0], "gltf_action_filter", ()) if not i.keep}
+    for o in arms:
+        ad = o.animation_data
+        held = []
+        for t in ad.nla_tracks:
+            live = [s.action for s in t.strips if s.action and not s.mute]
+            if len(live) == 1:
+                # After an import the action may be called .001, not the track.
+                held.append((live[0].name if alone else t.name, live[0]))
+        if ad.action:
+            # Last, for the same reason: the importer also leaves one active.
+            held.append((ad.action.name, ad.action))
+        if single:
+            held += [(a.name, a) for a in bpy.data.actions]
+        seen = set()
+        for name, a in held:
+            if a in seen or a in dropped:
+                continue
+            seen.add(a)
+            bags = [b for l in a.layers for s in l.strips for b in s.channelbags] if hasattr(a, "layers") else [a]
+            curves = [f for b in bags for f in b.fcurves]
+            if not any(f.data_path.startswith('pose.bones["') and f.data_path.split('"')[1] in o.data.bones for f in curves):
+                continue
+            if alone and a.use_frame_range:
+                start, end = a.frame_start, a.frame_end
+            else:
+                start = min(f.range()[0] for f in curves)
+                end = max(f.range()[1] for f in curves)
+            out[name] = max(out.get(name, 0.0), end - start)
+    return out
+
 def begin(name):
     vl = bpy.context.view_layer
     sc = bpy.context.scene
@@ -361,6 +398,9 @@ def begin(name):
     bpy.context.scene.collection.children.link(coll)
     vl.active_layer_collection = vl.layer_collection.children[coll.name]
     return state
+
+def measured_clips(state):
+    return clips([i for p, i in ids().items() if p not in state["before"] and isinstance(i, bpy.types.Object)], False)
 
 def measure(state):
     new = [i for p, i in ids().items() if p not in state["before"]]
@@ -419,14 +459,14 @@ fn missing_armatures(exported: &[Obj<'_>]) -> PyResult<Vec<(String, String)>> {
 }
 
 /// Imports the written file into a scratch collection, measures it and
-/// removes everything the import created. Returns the measurement and how
-/// many datablocks could not be removed.
+/// removes everything the import created. Returns the measurement, the clips
+/// and how many datablocks could not be removed.
 fn reimport<'py>(
     py: Python<'py>,
     helpers: &Bound<'py, PyDict>,
     path: &str,
     ext: &str,
-) -> Result<(Value, usize), OpErr> {
+) -> Result<(Value, Clips, usize), OpErr> {
     let Some(op_path) = importer(ext) else {
         return Err(invalid(format!("cannot re-import '.{ext}' to verify it")));
     };
@@ -450,10 +490,51 @@ fn reimport<'py>(
         let result = call_op(py, op_path, &kw);
         ov.exit();
         result?;
-        call("measure", (state.clone(),))
+        Ok::<_, OpErr>((
+            call("measure", (state.clone(),))?,
+            call("measured_clips", (state.clone(),))?.extract::<Clips>()?,
+        ))
     })();
     let left: usize = call("finish", (state,))?.extract()?;
-    Ok((geometry_json(&measured?)?, left))
+    let (geometry, clips) = measured?;
+    Ok((geometry_json(&geometry)?, clips, left))
+}
+
+/// How many frames each clip lasts, by name.
+type Clips = std::collections::BTreeMap<String, f64>;
+
+/// Whether the exporter writes each clip whole under its name, as it does
+/// unless an option asks for something else.
+fn whole_clips(ext: &str, a: &ExportArgs) -> bool {
+    matches!(ext, "glb" | "gltf")
+        && [
+            ("export_animations", json!(true)),
+            ("export_animation_mode", json!("ACTIONS")),
+            ("export_merge_animation", json!("ACTION")),
+            ("export_anim_single_armature", json!(true)),
+            ("export_frame_range", json!(false)),
+            ("export_frame_step", json!(1)),
+            ("export_negative_frame", json!("SLIDE")),
+            ("export_current_frame", json!(false)),
+        ]
+        .iter()
+        .all(|(k, usual)| a.options.get(*k).is_none_or(|v| v == usual))
+}
+
+/// The clips that the file lacks or holds with another length.
+fn clip_faults(expected: &Clips, found: &Clips) -> Vec<String> {
+    expected
+        .iter()
+        .filter_map(|(name, frames)| match found.get(name) {
+            None => Some(format!("'{name}' is not in the file")),
+            Some(got) if (got - frames).abs() > 0.05 => Some(format!(
+                "'{name}' lasts {} frames instead of {}",
+                num(*got),
+                num(*frames)
+            )),
+            Some(_) => None,
+        })
+        .collect()
 }
 
 /// The (mesh objects, triangles, materials) tuple of the geometry helper.
@@ -576,9 +657,19 @@ pub fn export(py: Python<'_>, a: &ExportArgs) -> OpResult {
         let expected = helpers
             .get_item("geometry")?
             .ok_or_else(|| invalid("the verify helper is missing"))?
-            .call1((exported, applied))
+            .call1((&exported, applied))
             .map_err(|e| invalid(format!("verify_reimport failed: {}", describe(py, &e))))?;
-        Some((helpers, geometry_json(&expected)?))
+        let clips = if whole_clips(&ext, a) {
+            let found = helpers
+                .get_item("clips")?
+                .ok_or_else(|| invalid("the verify helper is missing"))?
+                .call1((exported, true))
+                .map_err(|e| invalid(format!("verify_reimport failed: {}", describe(py, &e))))?;
+            Some(found.extract::<Clips>()?)
+        } else {
+            None
+        };
+        Some((helpers, geometry_json(&expected)?, clips))
     } else {
         None
     };
@@ -637,14 +728,14 @@ pub fn export(py: Python<'_>, a: &ExportArgs) -> OpResult {
         "sha256": sha,
         "missing_armatures": missing.iter().map(|(_, arm)| arm).collect::<std::collections::BTreeSet<_>>(),
     });
-    if let Some((helpers, mut expected)) = verify {
+    if let Some((helpers, mut expected, clips)) = verify {
         // STL and PLY files hold one merged mesh, without materials.
         let merged = matches!(ext.as_str(), "stl" | "ply");
         let no_materials = merged || ext == "abc";
         if merged && expected["objects"].as_u64().unwrap_or(0) > 1 {
             expected["objects"] = json!(1);
         }
-        let (imported, left) = reimport(py, &helpers, &a.path, &ext)?;
+        let (imported, found, left) = reimport(py, &helpers, &a.path, &ext)?;
         let same = |k: &str| expected[k] == imported[k];
         let objects_ok = same("objects");
         let tris_ok = same("triangles");
@@ -653,7 +744,10 @@ pub fn export(py: Python<'_>, a: &ExportArgs) -> OpResult {
         } else {
             Some(same("materials"))
         };
-        let parity = objects_ok && tris_ok && materials_ok.unwrap_or(true);
+        let faults = clips.as_ref().map(|c| clip_faults(c, &found));
+        let clips_ok = faults.as_ref().map(Vec::is_empty);
+        let parity =
+            objects_ok && tris_ok && materials_ok.unwrap_or(true) && clips_ok.unwrap_or(true);
         let show = |v: &Value| {
             format!(
                 "{} mesh object(s), {} tris{}",
@@ -677,10 +771,25 @@ pub fn export(py: Python<'_>, a: &ExportArgs) -> OpResult {
                 format!("{left} datablock(s) from the scratch import could not be removed.")
             }
         ));
+        if let (Some(clips), Some(faults)) = (&clips, &faults) {
+            if !faults.is_empty() {
+                text.push_str(&format!(
+                    " Clips: {}. A clip that does not end on a whole frame loses its end: see docs/character.md about the frame rate.",
+                    faults.join("; ")
+                ));
+            } else if !clips.is_empty() {
+                text.push_str(&format!(
+                    " Its {} clip(s) last as many frames as here.",
+                    clips.len()
+                ));
+            }
+            expected["clips"] = json!(clips);
+        }
         data["verify"] = json!({
             "expected": expected,
             "imported": imported,
-            "match": {"objects": objects_ok, "triangles": tris_ok, "materials": materials_ok},
+            "imported_clips": found,
+            "match": {"objects": objects_ok, "triangles": tris_ok, "materials": materials_ok, "clips": clips_ok},
             "parity": parity,
             "leftovers": left,
         });

@@ -45,6 +45,11 @@ pub enum RigAction {
     /// else with automatic weights from the distance to every deforming bone.
     /// They stay where they are.
     Bind,
+    /// Store the vertices of `select` as the vertex group `group`, which is
+    /// not a bone: for select.group, curl.keep_group and look shading=weights.
+    Mask,
+    /// Delete the mask `group`.
+    RemoveMask,
 }
 
 impl RigAction {
@@ -157,6 +162,46 @@ pub struct RigSelect {
     /// Only vertices without any deforming weight.
     #[serde(default)]
     pub unweighted: bool,
+    /// Vertices with a weight over 0.5 in this vertex group: a mask, or a bone.
+    // Left out when unused: an older bridge refuses fields it does not know.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    /// Only the connected surface around a point or a bone (one mesh only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub surface: Option<RigSurface>,
+}
+
+/// The surface that contains the face nearest to `point` or `bone`, one of
+/// them, among the faces with vertices that match the other criteria. It goes
+/// on over connected faces, only through such vertices, up to its border or a
+/// limit.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct RigSurface {
+    /// World position, in the rest pose.
+    #[serde(default)]
+    pub point: Option<[f64; 3]>,
+    /// The middle of this bone.
+    #[serde(default)]
+    pub bone: Option<String>,
+    /// Stop at creases sharper than this many degrees between two faces.
+    #[serde(default)]
+    pub max_angle: Option<f64>,
+    /// Stop where the UV map is cut.
+    #[serde(default)]
+    pub seams: bool,
+    /// Stop where the base colour (texture) differs from that of the first
+    /// face by more than this, 0-1.
+    #[serde(default)]
+    pub color: Option<f64>,
+}
+
+impl RigSelect {
+    /// True when it uses what a bridge without the `masks` capability lacks.
+    fn needs_masks(&self) -> bool {
+        self.group.is_some() || self.surface.is_some()
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -178,8 +223,11 @@ pub struct RigArgs {
     /// For create and add_bones.
     #[serde(default)]
     pub new_bones: Vec<RigBone>,
+    /// For mask and remove_mask: the vertex group.
+    #[serde(default)]
+    pub group: Option<String>,
     /// For bind: do it even if a mesh is already bound or has weights, which
-    /// are lost.
+    /// are lost. For mask: take the place of a group with that name.
     #[serde(default)]
     pub replace: bool,
     /// For remove: the only bones that may stay.
@@ -232,6 +280,15 @@ impl RigArgs {
     pub fn mutates(&self) -> bool {
         !self.dry_run && !matches!(self.action, RigAction::Report | RigAction::Stretch)
     }
+
+    /// True when the call uses what a bridge without the `masks` capability
+    /// lacks.
+    pub fn needs_masks(&self) -> bool {
+        let keep = self.curl.as_ref().and_then(|c| c.keep.as_ref());
+        matches!(self.action, RigAction::Mask | RigAction::RemoveMask)
+            || self.group.is_some()
+            || self.select.iter().chain(keep).any(RigSelect::needs_masks)
+    }
 }
 
 #[cfg(test)]
@@ -258,11 +315,35 @@ mod tests {
         assert!(!args(json!({"action": "merge", "dry_run": true})).mutates());
     }
 
+    #[test]
+    fn what_an_older_bridge_lacks_is_told_apart() {
+        for new in [
+            json!({"action": "mask"}),
+            json!({"action": "remove_mask"}),
+            json!({"group": "Thumbs"}),
+            json!({"select": {"group": "Thumbs"}}),
+            json!({"select": {"surface": {"bone": "Head"}}}),
+            json!({"curl": {"keep": {"surface": {"point": [0, 0, 1]}}}}),
+        ] {
+            assert!(args(new.clone()).needs_masks(), "{new}");
+        }
+        let old = args(
+            json!({"action": "curl", "select": {"bones": ["A"]}, "curl": {"keep_group": "Thumb"}}),
+        );
+        assert!(!old.needs_masks());
+        // It would refuse the names of the new fields, even empty.
+        let sent = serde_json::to_value(&old).unwrap();
+        for new in ["group", "surface"] {
+            assert!(sent["select"].get(new).is_none(), "{sent}");
+        }
+    }
+
     /// The server checks the names of the arguments, not what is inside them.
     #[test]
     fn misspelt_nested_fields_are_refused() {
         for bad in [
             json!({"select": {"bone": ["Head"]}}),
+            json!({"select": {"surface": {"bones": "Head"}}}),
             json!({"select": {"above": {"from": "Neck", "to": "Head", "untli": 1}}}),
             json!({"new_bones": [{"name": "A", "tail": [0, 0, 1], "parnet": "B"}]}),
             json!({"curl": {"keep_gruop": "Thumb"}}),

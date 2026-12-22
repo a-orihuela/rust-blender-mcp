@@ -11,7 +11,7 @@ use bmcp_proto::{
     AnimateAction, AnimateArgs, AssetArgs, BakeArgs, BatchArgs, ExecArgs, FailKind, FileAction,
     FileArgs, InspectArgs, LookArgs, MaterialArgs, MeasureArgs, MeshEditArgs, MeshEditOp,
     ModifierArgs, NodesArgs, ObjectAction, ObjectArgs, Op, RenderAction, RenderArgs, Reply,
-    RigAction, RigArgs, SceneArgs, SetArgs, StageArgs, UndoArgs, UvArgs,
+    RigAction, RigArgs, SceneArgs, SetArgs, Shading, StageArgs, UndoArgs, UvArgs,
 };
 use rmcp::handler::server::{router::tool::ToolRouter, tool::ToolCallContext, wrapper::Parameters};
 use rmcp::model::{
@@ -51,6 +51,9 @@ fn fit_kind(options: Option<&Map<String, Value>>) -> &'static str {
 }
 /// And its fifth.
 const SKELETON: &str = "rig action=create, add_bones or bind";
+/// And its sixth.
+const MASKS: &str = "masks, select.group or select.surface of rig";
+const WEIGHTS: &str = "look shading=weights";
 
 /// What every tool takes on top of its own arguments.
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -276,6 +279,7 @@ impl BlenderServer {
             CLIPS | RESIZE => "clips",
             HELD => "held",
             SKELETON => "skeleton",
+            MASKS | WEIGHTS => "masks",
             _ => "iso",
         };
         let client = self.sessions.client().await.ok()?;
@@ -506,13 +510,18 @@ impl BlenderServer {
     }
 
     #[tool(
-        description = "See the scene. Returns one image: several orthographic angles on a labelled sheet (default), the scene camera, the user's viewport, the camera across frames, saved viewpoints or cameras on one sheet, a free view (pose), a section, image datablocks and files, or a comparison of two images with difference metrics. Diagnostic shadings (clay, face_orientation, material_id, uv_checker, wireframe) expose form, flipped normals, material assignments and UVs; labels names objects in the picture, crop zooms into a detail, clip cuts away near or far geometry. Nothing in the scene changes.",
+        description = "See the scene. Returns one image: several orthographic angles on a labelled sheet (default), the scene camera, the user's viewport, the camera across frames, saved viewpoints or cameras on one sheet, a free view (pose), a section, image datablocks and files, or a comparison of two images with difference metrics. Diagnostic shadings (clay, face_orientation, material_id, uv_checker, wireframe, and weights for the vertex group of a bone or a mask) expose form, flipped normals, material assignments, UVs and skin weights; labels names objects in the picture, crop zooms into a detail, clip cuts away near or far geometry. Nothing in the scene changes.",
         annotations(read_only_hint = true)
     )]
     async fn look(
         &self,
         Parameters(args): Parameters<LookArgs>,
     ) -> Result<CallToolResult, McpError> {
+        if (args.shading == Shading::Weights || args.group.is_some())
+            && let Some(old) = self.without_fork(WEIGHTS).await
+        {
+            return Ok(old);
+        }
         self.run_visual(Op::Look(args), 2048, None).await
     }
 
@@ -1103,11 +1112,13 @@ impl BlenderServer {
     }
 
     #[tool(
-        description = "Skeletons and skin weights. create makes an armature from named bones (head, tail, parent), add_bones adds more to one, and bind ties meshes to it, with automatic weights or wholly to one bone. On meshes already bound: report which bones pull a region and what is wrong with the weights, stretch (how much a clip deforms a region), normalize, limit influences, assign a region to a bone with a soft edge, remove bones from a region, transfer weights from another mesh, turn deforming on or off, merge bones, or curl: bend the mesh of hands that have no finger bones into fists (weights stay). select picks vertices in the rest pose by box, index, current bones or how far they are between two bones. Every edit reports the vertices and bones it changed; dry_run only reports. To make a face rigid: remove with keep [neck, head] above the neck, then assign the head bone above its base with falloff 0.15, and prove it with stretch; select.bones [head] keeps armour at that height out of it."
+        description = "Skeletons and skin weights. create makes an armature from named bones (head, tail, parent), add_bones adds more to one, and bind ties meshes to it, with automatic weights or wholly to one bone. On meshes already bound (in objects, by themselves or by their armature; every action but create needs it): report which bones pull a region and what is wrong with the weights, stretch (how much a clip deforms a region), normalize, limit influences, assign a region to a bone with a soft edge, remove bones from a region, transfer weights from another mesh, turn deforming on or off, merge bones, or curl: bend the mesh of hands that have no finger bones into fists (weights stay). select picks vertices in the rest pose by box, index, current bones, how far they are between two bones, the connected surface around a point or a bone (surface: tells a face from the hood around it, up to a crease, a UV seam or a change of colour) or a stored mask (group). mask stores a selection as a vertex group that is not a bone, remove_mask deletes it; look shading=weights shows a mask or the weights of a bone. Every edit reports the vertices and bones it changed; dry_run only reports. To make a face rigid: remove with keep [neck, head] above the neck, then assign the head bone above its base with falloff 0.15, and prove it with stretch; select.bones [head] keeps armour at that height out of it."
     )]
     async fn rig(&self, Parameters(args): Parameters<RigArgs>) -> Result<CallToolResult, McpError> {
         let what = if args.action.is_skeleton() {
             SKELETON
+        } else if args.needs_masks() {
+            MASKS
         } else {
             "rig"
         };
@@ -1147,6 +1158,7 @@ impl BlenderServer {
             {
                 Some(SKELETON)
             }
+            "rig" if matches!(s.to_op(), Ok(Op::Rig(a)) if a.needs_masks()) => Some(MASKS),
             "rig" => Some("rig"),
             "mesh_edit" if s.args.get("op") == Some(&json!("delete_pieces")) => {
                 Some("delete_pieces")
