@@ -46,6 +46,7 @@ Reglas en `CLAUDE.md`; archivos del original modificados, en `FORK.md`.
 - Deshacer no restaura los píxeles en memoria de una imagen que sigue existiendo: `resize` la sustituye por una copia.
 - En los e2e, un `exec` sin `read_only` crea su propio paso de deshacer; al recrear el personaje, borrar también
   `D.armatures` o el nuevo se llama `Rig.001`.
+- Con `use_mirror_x` en el esqueleto, colocar un hueso desde Python mueve también el del lado contrario: apagarlo al editar.
 - `gh` puede apuntar al original: usar siempre `--repo a-orihuela/rust-blender-mcp`.
 - Versión propia `0.6.0+fork.N` (`FORK.md`): `bridge.sha256` sigue siendo del original, así que el fork nunca descarga su puente;
   sin la DLL junto al `.exe` se detiene y lo dice.

@@ -68,6 +68,9 @@ fn build(py: Python<'_>, arm: &Obj<'_>, a: &RigArgs, order: &[Placed]) -> Result
     let data = arm.g("data")?;
     let selection = select_only(py, std::slice::from_ref(arm))?;
     mode_set(py, "EDIT")?;
+    // With it on, placing a bone also moves the one on the other side.
+    let mirror = data.b("use_mirror_x")?;
+    data.setattr("use_mirror_x", false)?;
     let edited = (|| -> PyResult<()> {
         let bones = data.g("edit_bones")?;
         for p in order {
@@ -84,6 +87,7 @@ fn build(py: Python<'_>, arm: &Obj<'_>, a: &RigArgs, order: &[Placed]) -> Result
         Ok(())
     })();
     mode_set(py, "OBJECT")?;
+    data.setattr("use_mirror_x", mirror)?;
     edited?;
     selection.restore();
     update(py);
@@ -312,7 +316,11 @@ fn attach(o: &Obj<'_>, rig: &Rig<'_>, old: Option<Obj<'_>>) -> Result<Vec<String
         None => modifiers.call_method1("new", ("Armature", "ARMATURE"))?,
     };
     modifier.setattr("object", &rig.arm)?;
+    // One it already had may be limited to a part of the mesh.
     modifier.setattr("use_vertex_groups", true)?;
+    modifier.setattr("use_bone_envelopes", false)?;
+    modifier.setattr("vertex_group", "")?;
+    modifier.setattr("invert_vertex_group", false)?;
 
     if let Some(parent) = o.opt("parent")?
         && pointer(&parent)? != pointer(&rig.arm)?

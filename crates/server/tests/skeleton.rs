@@ -376,3 +376,49 @@ assert body.data != twin.data and all("Upper" not in row and row for row in weig
         "{missed}: {text}"
     );
 }
+
+#[test]
+#[ignore = "needs Blender installed"]
+fn old_settings_do_not_spoil_new_bones_or_bindings() {
+    let mut m = Mcp::start(COLUMN);
+    m.ok(
+        "rig",
+        json!({"action": "create", "armature": "Rig", "new_bones": [
+            {"name": "Arm.L", "head": [1, 0, 0], "tail": [2, 0, 0]},
+        ]}),
+    );
+    m.ok(
+        "exec",
+        json!({"code": "D.objects['Rig'].data.use_mirror_x = True\nbody = D.objects['Body']\nbody.vertex_groups.new(name='Mask').add([0], 1, 'REPLACE')\nmod = body.modifiers.new('Armature', 'ARMATURE')\nmod.object = D.objects['Rig']\nmod.vertex_group, mod.invert_vertex_group, mod.use_bone_envelopes = 'Mask', True, True"}),
+    );
+    // Blender's X mirror would move Arm.L as well.
+    m.ok(
+        "rig",
+        json!({"action": "add_bones", "objects": ["Rig"], "new_bones": [
+            {"name": "Arm.R", "head": [-1, 0, 5], "tail": [-3, 0, 5]},
+        ]}),
+    );
+    m.check(
+        r#"
+assert close(bone("Arm.L")[0], (1, 0, 0)) and close(bone("Arm.L")[1], (2, 0, 0)), bone("Arm.L")
+assert close(bone("Arm.R")[0], (-1, 0, 5)) and close(bone("Arm.R")[1], (-3, 0, 5)), bone("Arm.R")
+assert D.objects["Rig"].data.use_mirror_x
+"#,
+    );
+    // The modifier it had was limited to a mask: now all of the mesh follows.
+    m.ok(
+        "rig",
+        json!({"action": "bind", "objects": ["Body"], "armature": "Rig", "to": "Arm.L", "replace": true}),
+    );
+    m.ok(
+        "exec",
+        json!({"code": "D.objects['Body']['before'] = [c for v in D.objects['Body'].data.vertices for c in D.objects['Body'].matrix_world @ v.co]\nD.objects['Rig'].pose.bones['Arm.L'].location = (0, 1, 0)"}),
+    );
+    m.check(
+        r#"
+was = D.objects["Body"]["before"]
+moved = [(Vector(was[i * 3:i * 3 + 3]) - p).length for i, p in enumerate(posed("Body"))]
+assert all(abs(d - 1) < 1e-4 for d in moved), (min(moved), max(moved))
+"#,
+    );
+}
