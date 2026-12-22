@@ -20,6 +20,7 @@ pub mod camera;
 pub mod curl;
 pub mod inventory;
 pub mod iso;
+pub mod skeleton;
 pub mod weights;
 pub use inventory::*;
 

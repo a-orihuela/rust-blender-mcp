@@ -16,6 +16,8 @@ Reglas en `CLAUDE.md`; archivos del original modificados, en `FORK.md`.
 - Herramienta `rig` (pesos y huesos): receta para caras deformadas y límites en `docs/rig.md`.
 - `rig action=curl` (cierra manos sin huesos de dedos): `crates/bridge/src/ops/rig/curl.rs` y `crates/geom/src/curl.rs`. Mismo
   resultado que `hand_bend.py` de iso-editor (diferencia < 1e-7 en 3 personajes, con y sin inclinación).
+- `rig action=create|add_bones|bind` (huesos y unión de mallas): `ops/rig/skeleton.rs` y `crates/geom/src/skeleton.rs`. Los
+  pesos automáticos de Blender no fallan con error: dejan vértices sin peso si otra superficie tapa los huesos, y suman 0,98-1.
 - Tableros isométricos (`docs/iso.md`): `stage ortho/ortho_scale/elevation` (`ops/stage/ortho.rs`) y `object action=fit`
   (`ops/object/fit.rs`, equivale a escalar y centrar de `prepare_prop.py`); aritmética en `crates/geom/src/iso.rs`.
 - Personajes animados (`docs/character.md`): `object action=fit` con esqueleto (`ops/object/fit.rs`), clips

@@ -6,8 +6,8 @@ distributed under the same Apache License 2.0 (see `LICENSE`). Forked from upstr
 ## Versions
 
 `<upstream version>+fork.<n>`, in `Cargo.toml` only: `0.6.0+fork.1` is upstream's 0.6.0 with the first set of changes,
-`fork.2` adds the isometric camera and `fit`, `fork.3` what an animated character needs. Raise `n` for each version that
-is installed, and start again at 1 after merging an upstream release.
+`fork.2` adds the isometric camera and `fit`, `fork.3` what an animated character needs, `fork.4` making bones
+and binding meshes. Raise `n` for each version that is installed, and start again at 1 after merging an upstream release.
 
 A build of the fork uses the bridge library next to its executable. Without one it stops: `bridge.sha256` has upstream's
 checksums, for a version that is never the fork's, so upstream's bridge is not downloaded.
@@ -22,6 +22,8 @@ To publish one: merge, `cargo build --release --workspace --locked`, close every
 - `rig` tool (skin weights and bones): `crates/proto/src/rig.rs`, `crates/geom/src/weights.rs`,
   `crates/geom/src/curl.rs` (ported from `hand_bend.py` of iso-editor, same owner), `crates/bridge/src/ops/rig.rs`,
   `crates/bridge/src/ops/rig/curl.rs`, `crates/server/tests/rig.rs`, `crates/server/tests/rig_damage.py`, `docs/rig.md`.
+- Skeletons (`rig action=create`, `add_bones`, `bind`): `crates/geom/src/skeleton.rs`,
+  `crates/bridge/src/ops/rig/skeleton.rs`, `crates/server/tests/skeleton.rs`.
 - Tile boards (`stage ortho`, `object action=fit`): `crates/geom/src/iso.rs`, `crates/bridge/src/ops/stage/ortho.rs`,
   `crates/bridge/src/ops/object/fit.rs`, `crates/server/tests/iso.rs`, `docs/iso.md`.
 - Animated characters (`object action=fit` on a rig, the clip actions of `animate`, `material mode=resize`):
@@ -33,9 +35,9 @@ To publish one: merge, `cargo build --release --workspace --locked`, close every
 
 ## Upstream files modified
 
-- For `rig`: `crates/proto/src/args.rs`, `crates/proto/src/lib.rs` (also the `rig` capability), `crates/geom/src/lib.rs`,
+- For `rig`: `crates/proto/src/args.rs`, `crates/proto/src/lib.rs` (also the `rig` and `skeleton` capabilities), `crates/geom/src/lib.rs`,
   `crates/bridge/src/ops/mod.rs`, `crates/server/src/tools.rs`, `crates/server/src/instructions.md`,
-  `crates/server/tests/e2e.rs` (number of tools), `README.md`.
+  `crates/server/tests/e2e.rs` (number of tools, capabilities), `README.md`.
 - `crates/bridge/src/ops/mesh_edit.rs`, `crates/proto/src/args.rs`: `fill_holes` closes loops that Blender's own fill
   refuses and reports the ones left; new `delete_pieces`.
 - `crates/server/src/sessions.rs`: launching ignores the instance file that a killed Blender left under a reused pid.

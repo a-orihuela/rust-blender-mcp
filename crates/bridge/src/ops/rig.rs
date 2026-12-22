@@ -1,4 +1,4 @@
-//! Skin weights and bones of meshes already bound to an armature. The
+//! Skeletons, and the skin weights of the meshes bound to them. The
 //! arithmetic is in bmcp_geom::weights; this file reads and writes Blender.
 //!
 //! Only groups of deforming bones count as weights: groups used as masks and
@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 mod curl;
+mod skeleton;
 
 type V3 = [f64; 3];
 
@@ -184,7 +185,7 @@ fn scope<'py>(py: Python<'py>, a: &RigArgs) -> Result<(Rig<'py>, Vec<Skin<'py>>)
             "MESH" => {
                 let own = armature_of(&o)?.ok_or_else(|| {
                     invalid(format!(
-                        "'{name}' is not bound to an armature; rig works on skinned meshes (bind it first)"
+                        "'{name}' is not bound to an armature; rig works on skinned meshes (action=bind binds it)"
                     ))
                 })?;
                 meshes.push(o);
@@ -453,15 +454,15 @@ fn check_args(a: &RigArgs) -> Result<(), OpErr> {
     )?;
     need(
         a.bones.is_empty() || matches!(act, Remove | Deform | Merge | Curl),
-        "bones is for remove, deform, merge and curl; assign gives weight to `to`, and select.bones picks vertices by bone",
+        "bones is for remove, deform, merge and curl; assign gives weight to `to`, select.bones picks vertices by bone, and bones to make go in new_bones",
     )?;
     need(
         a.keep.is_empty() || act == Remove,
         "keep is for remove only",
     )?;
     need(
-        a.to.is_none() || matches!(act, Assign | Remove | Deform | Merge),
-        "to is for assign, remove, deform and merge",
+        a.to.is_none() || matches!(act, Assign | Remove | Deform | Merge | Bind),
+        "to is for assign, remove, deform, merge and bind",
     )?;
     need(
         a.falloff.is_none() || act == Assign,
@@ -515,6 +516,7 @@ fn check_args(a: &RigArgs) -> Result<(), OpErr> {
             .is_none_or(|s| s.min_weight.is_none() || !s.bones.is_empty()),
         "select.min_weight needs select.bones",
     )?;
+    skeleton::check(a)?;
     match act {
         Remove => need(
             a.bones.is_empty() != a.keep.is_empty(),
@@ -1751,6 +1753,9 @@ pub fn run(py: Python<'_>, a: &RigArgs) -> OpResult {
         RigAction::Deform => deform(py, a),
         RigAction::Merge => merge(py, a),
         RigAction::Curl => curl::run(py, a),
+        RigAction::Create => skeleton::create(py, a),
+        RigAction::AddBones => skeleton::add(py, a),
+        RigAction::Bind => skeleton::bind(py, a),
         _ => edit(py, a),
     }
 }
