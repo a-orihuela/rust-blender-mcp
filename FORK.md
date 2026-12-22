@@ -11,6 +11,6 @@ distributed under the same Apache License 2.0 (see `LICENSE`). Forked from upstr
 
 ## Upstream files modified
 
-- For `rig`: `crates/proto/src/args.rs`, `crates/proto/src/lib.rs`, `crates/geom/src/lib.rs`,
+- For `rig`: `crates/proto/src/args.rs`, `crates/proto/src/lib.rs` (also the `rig` capability), `crates/geom/src/lib.rs`,
   `crates/bridge/src/ops/mod.rs`, `crates/server/src/tools.rs`, `crates/server/src/instructions.md`,
   `crates/server/tests/e2e.rs` (number of tools), `README.md`.

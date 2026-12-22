@@ -231,6 +231,18 @@ impl BlenderServer {
         Ok(())
     }
 
+    /// The refusal for a bridge that predates `rig` (upstream's has none) and
+    /// could not even decode the request.
+    async fn without_rig(&self) -> Option<CallToolResult> {
+        let client = self.sessions.client().await.ok()?;
+        (!client.ack.capabilities.iter().any(|c| c == "rig")).then(|| {
+            error_result(format!(
+                "The Blender bridge (pid {}, version {}) does not support rig. Install this server's extension (rust-blender-mcp install) and restart that Blender, or launch a new session.",
+                client.info.pid, client.ack.bridge_version
+            ))
+        })
+    }
+
     /// Runs one operation on the active instance. The error is the tool
     /// result to hand back as it is.
     #[allow(
@@ -1020,6 +1032,9 @@ impl BlenderServer {
         description = "Skin weights and bones of meshes already bound to an armature: report which bones pull a region and what is wrong with the weights, stretch (how much a clip deforms a region), normalize, limit influences, assign a region to a bone with a soft edge, remove bones from a region, transfer weights from another mesh, turn deforming on or off, merge bones. select picks vertices in the rest pose by box, index, current bones or how far they are between two bones. Every edit reports the vertices and bones it changed; dry_run only reports. To make a face rigid: remove with keep [neck, head] above the neck, then assign the head bone above its base with falloff 0.15, and prove it with stretch; select.bones [head] keeps armour at that height out of it."
     )]
     async fn rig(&self, Parameters(args): Parameters<RigArgs>) -> Result<CallToolResult, McpError> {
+        if let Some(old) = self.without_rig().await {
+            return Ok(old);
+        }
         self.run(Op::Rig(args)).await
     }
 
@@ -1044,6 +1059,11 @@ impl BlenderServer {
                 "The Blender bridge (pid {}, version {}) does not support batch. Update the rust-blender-mcp extension or launch a new session.",
                 client.info.pid, client.ack.bridge_version
             )));
+        }
+        if args.steps.iter().any(|s| s.op == "rig")
+            && let Some(old) = self.without_rig().await
+        {
+            return Ok(old);
         }
         self.run(Op::Batch(args)).await
     }

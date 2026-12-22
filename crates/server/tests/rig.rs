@@ -267,7 +267,7 @@ fn stretch_agrees_with_blender_and_leaves_no_trace() {
     m.damage();
     m.ok(
         "exec",
-        json!({"code": "D.objects['Rig'].animation_data.action = None\nD.objects['Rig'].pose.bones['Hips'].location.x = 0.2\nD.objects['Rig'].data.pose_position = 'REST'\nC.scene.frame_set(4)\nD.objects['Rig'].pose.bones['Spine'].rotation_euler.x = 0.1"}),
+        json!({"code": "D.objects['Rig'].animation_data.action = None\nD.objects['Rig'].pose.bones['Hips'].location.x = 0.2\nD.objects['Rig'].data.pose_position = 'REST'\nC.scene.frame_set(4)\nD.objects['Rig'].pose.bones['Spine'].rotation_euler.x = 7.0"}),
     );
     m.refused(json!({"action": "stretch"}), "name one in clip (Walk)");
     m.refused(json!({"action": "stretch", "clip": "Run"}), "Walk");
@@ -277,7 +277,7 @@ fn stretch_agrees_with_blender_and_leaves_no_trace() {
 arm = D.objects["Rig"]
 assert arm.animation_data.action is None and arm.data.pose_position == "REST"
 assert C.scene.frame_current == 4
-assert near(arm.pose.bones["Spine"].rotation_euler.x, 0.1) and near(arm.pose.bones["Hips"].location.x, 0.2)
+assert near(arm.pose.bones["Spine"].rotation_euler.x, 7.0) and near(arm.pose.bones["Hips"].location.x, 0.2)
 "#,
     );
     // The same frame, deformed by Blender itself.
@@ -356,6 +356,11 @@ g["Hips"].remove([1])
     );
     m.refused(json!({"action": "remove"}), "remove needs bones");
     m.refused(
+        json!({"action": "remove", "bones": ["Head"], "weight": 0.5}),
+        "weight is for assign",
+    );
+    m.refused(json!({"select": {"min_weight": 0.5}}), "needs select.bones");
+    m.refused(
         json!({"action": "remove", "bones": ["Hips"]}),
         "no deforming ancestor",
     );
@@ -385,6 +390,37 @@ g["Hips"].remove([1])
 
 #[test]
 #[ignore = "needs Blender installed"]
+fn a_twin_with_the_same_bones_is_measured_in_place() {
+    let mut m = Mcp::start();
+    let head = |m: &mut Mcp, name: &str| {
+        let (_, d) = m.ok("rig", json!({"objects": ["Rig", name], "select": face()}));
+        d["meshes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x["selected"].as_u64().unwrap())
+            .collect::<Vec<_>>()
+    };
+    let alone = head(&mut m, "Body")[0];
+    m.ok(
+        "exec",
+        json!({"code": r#"
+twin = D.objects["Rig"].copy()
+twin.name, twin.location.z = "Twin", 5
+C.scene.collection.objects.link(twin)
+body = D.objects["Body"].copy()
+body.data = body.data.copy()
+body.name, body.parent = "TwinBody", twin
+body.modifiers[0].object = twin
+C.scene.collection.objects.link(body)
+C.view_layer.update()
+"#}),
+    );
+    assert_eq!(head(&mut m, "TwinBody"), [alone, alone]);
+}
+
+#[test]
+#[ignore = "needs Blender installed"]
 fn merge_keeps_children_and_attachments() {
     let mut m = Mcp::start();
     m.ok(
@@ -404,6 +440,10 @@ C.view_layer.update()
 other.animation_data_create().action = D.actions.new("OtherWalk")
 other.pose.bones["Neck"].keyframe_insert("location", frame=1)
 arm.pose.bones["Neck"].keyframe_insert("location", frame=1)
+loose = D.actions.new("Loose")
+other.animation_data.action = loose
+other.pose.bones["Neck"].keyframe_insert("location", frame=1)
+other.animation_data.action = D.actions["OtherWalk"]
 C.view_layer.update()
 hat["was"] = [x for r in hat.matrix_world for x in r]
 "#}),
@@ -419,6 +459,7 @@ hat["was"] = [x for r in hat.matrix_world for x in r]
         "Constraint 'Copy Rotation' of bone 'Head' of 'Rig'",
         "Action 'Walk': 3 channels removed",
         "Action 'OtherWalk': 3 channels kept",
+        "Action 'Loose': 3 channels kept, nothing plays it",
     ] {
         assert!(text.contains(said), "missing '{said}': {text}");
     }

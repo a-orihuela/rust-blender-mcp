@@ -8,7 +8,7 @@ use super::util::{matrix, mode_set, object_mode, pointer, select_only, update};
 use crate::error::{OpErr, OpResult, invalid};
 use crate::kwargs;
 use crate::lookup;
-use crate::px::{Obj, Px, bpy, foreach_get_f32, foreach_get_i32, num, vec3};
+use crate::px::{Obj, Px, Saved, bpy, foreach_get_f32, foreach_get_i32, num, vec3};
 use bmcp_geom::weights::{self, Axis, M34, Removed, Row};
 use bmcp_proto::{Reply, RigAction, RigArgs, RigSelect};
 use pyo3::prelude::*;
@@ -230,7 +230,7 @@ struct Skin<'py> {
     name: String,
     /// Weights of deforming bones; the slot is the bone's index in the rig.
     rows: Vec<Row>,
-    /// Rest positions in world space.
+    /// Rest positions in world space, as if bound to the armature object read.
     points: Vec<V3>,
     /// Weighted groups that do not deform: (group, is a bone, vertices).
     inert: Vec<(String, bool, usize)>,
@@ -258,7 +258,22 @@ impl<'py> Skin<'py> {
         let verts = mesh.g("vertices")?;
         let n = verts.len()?;
         let co = foreach_get_f32(&verts, "co", n * 3)?;
-        let world = m34(&matrix(&obj)?);
+        // Bound to another armature object with the same bones, the mesh stands
+        // elsewhere: bring it to where the bones were read.
+        let mut world = obj.g("matrix_world")?;
+        if let Some(own) = armature_of(&obj)?
+            && pointer(&own)? != pointer(&rig.arm)?
+        {
+            world = rig
+                .arm
+                .g("matrix_world")?
+                .call_method1(
+                    "__matmul__",
+                    (own.g("matrix_world")?.call_method0("inverted")?,),
+                )?
+                .call_method1("__matmul__", (world,))?;
+        }
+        let world = m34(&world.extract::<Vec<Vec<f64>>>()?);
         let points = co
             .as_chunks::<3>()
             .0
@@ -451,6 +466,36 @@ fn check_args(a: &RigArgs) -> Result<(), OpErr> {
         "threshold goes from 0 to less than 1",
     )?;
     need(a.max_influences != Some(0), "max_influences is at least 1")?;
+    need(
+        a.weight.is_none() || act == Assign,
+        "weight is for assign only",
+    )?;
+    need(
+        a.threshold.is_none() || act == Limit,
+        "threshold is for limit only",
+    )?;
+    need(
+        a.max_influences.is_none() || matches!(act, Limit | Report),
+        "max_influences is for limit and report",
+    )?;
+    need(
+        a.source.is_none() || act == Transfer,
+        "source is for transfer only",
+    )?;
+    need(
+        a.enabled.is_none() || act == Deform,
+        "enabled is for deform only",
+    )?;
+    need(
+        a.clip.is_none() && a.samples.is_none() || act == Stretch,
+        "clip and samples are for stretch only",
+    )?;
+    need(
+        a.select
+            .as_ref()
+            .is_none_or(|s| s.min_weight.is_none() || !s.bones.is_empty()),
+        "select.min_weight needs select.bones",
+    )?;
     match act {
         Remove => need(
             a.bones.is_empty() != a.keep.is_empty(),
@@ -1015,10 +1060,20 @@ fn drop_channels(
         .iter()
         .map(|b| bone_path(&rig.bones[*b].name))
         .collect();
+    // A clip nobody plays may belong to any armature with these bones.
+    let mut elsewhere = false;
+    for data in bpy(py)?.path("data.armatures")?.each()? {
+        if pointer(&data)? != ours {
+            let theirs = data.g("bones")?;
+            for b in bones {
+                elsewhere |= theirs.contains(rig.bones[*b].name.as_str())?;
+            }
+        }
+    }
     let mut notes = Vec::new();
     for action in bpy(py)?.path("data.actions")?.each()? {
         let name = action.string("name")?;
-        let (mut gone, mut foreign, mut shared) = (0, 0, false);
+        let (mut gone, mut foreign, mut unclear, mut shared) = (0, 0, 0, false);
         for (curves, users) in curve_sets(&action)? {
             let hits: Vec<Obj<'_>> = curves
                 .each()?
@@ -1047,6 +1102,10 @@ fn drop_channels(
                 foreign += hits.len();
                 continue;
             }
+            if users.is_empty() && elsewhere {
+                unclear += hits.len();
+                continue;
+            }
             shared |= mine < users.len();
             gone += hits.len();
             if !dry {
@@ -1068,6 +1127,11 @@ fn drop_channels(
         if foreign > 0 {
             notes.push(format!(
                 "Action '{name}': {foreign} channels kept, only another armature plays them"
+            ));
+        }
+        if unclear > 0 {
+            notes.push(format!(
+                "Action '{name}': {unclear} channels kept, nothing plays it and another armature has the bone too"
             ));
         }
     }
@@ -1357,7 +1421,7 @@ struct Playback<'py> {
     arm: Obj<'py>,
     position: String,
     /// The pose, which a clip overwrites and which may not be keyed.
-    pose: Vec<(Obj<'py>, Obj<'py>)>,
+    pose: Saved<'py>,
     /// (animation data, action, slot, use_nla), and whether it was made here.
     anim: Option<(Obj<'py>, Obj<'py>, Option<Obj<'py>>, bool)>,
     created: bool,
@@ -1394,10 +1458,18 @@ impl<'py> Playback<'py> {
                 )));
             }
         };
-        let mut pose = Vec::new();
+        // By channel: the matrix alone would lose full turns.
+        let mut pose = Saved::default();
         for b in rig.arm.path("pose.bones")?.each()? {
-            let basis = b.g("matrix_basis")?.call_method0("copy")?;
-            pose.push((b, basis));
+            for channel in [
+                "location",
+                "rotation_quaternion",
+                "rotation_axis_angle",
+                "rotation_euler",
+                "scale",
+            ] {
+                pose.remember(&b, channel)?;
+            }
         }
         let mut saved = Self {
             frame: (scene.i("frame_current")?, scene.f("frame_subframe")?),
@@ -1452,11 +1524,14 @@ impl<'py> Playback<'py> {
         }
         rig.data.setattr("pose_position", "POSE")?;
         // Bones the clip does not key play at rest, not in the current pose.
-        for (b, basis) in &self.pose {
-            b.setattr(
-                "matrix_basis",
-                basis.get_type().call_method1("Identity", (4,))?,
-            )?;
+        let identity = self
+            .arm
+            .py()
+            .import("mathutils")?
+            .getattr("Matrix")?
+            .call_method1("Identity", (4,))?;
+        for b in self.arm.path("pose.bones")?.each()? {
+            b.setattr("matrix_basis", &identity)?;
         }
         Ok(())
     }
@@ -1483,9 +1558,7 @@ impl<'py> Playback<'py> {
             .call_method1("frame_set", (self.frame.0,))
             .and_then(|_| self.scene.setattr("frame_subframe", self.frame.1));
         // Last: changing the frame poses the keyed bones again.
-        for (b, basis) in &self.pose {
-            let _ = b.setattr("matrix_basis", basis);
-        }
+        self.pose.restore();
         update(self.arm.py());
     }
 }
