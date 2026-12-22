@@ -89,6 +89,13 @@ fn takes_over(lost: &InstanceFile, next: &InstanceFile) -> bool {
         || (!lost.headless && !next.headless && next.started_unix > lost.started_unix)
 }
 
+/// Whether the Blender started at `spawned` with this pid wrote `info`. A
+/// killed one leaves its file behind, and Windows soon gives its pid to
+/// another process: connecting to that file's pipe fails.
+fn written_by(info: &InstanceFile, pid: u32, spawned: u64) -> bool {
+    info.pid == pid && info.started_unix >= spawned
+}
+
 fn forget(info: &InstanceFile) {
     let _ = std::fs::remove_file(instances_dir().join(format!("{}.json", info.pid)));
 }
@@ -670,13 +677,16 @@ impl Sessions {
             .stderr(Stdio::null());
         // Headless instances belong to this server; interactive ones to the user.
         cmd.kill_on_drop(headless);
+        let spawned = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
         let mut child = cmd
             .spawn()
             .with_context(|| format!("starting {}", blender.display()))?;
         let pid = child.id().context("Blender exited immediately")?;
         let deadline = Instant::now() + Duration::from_secs(90);
         let info = loop {
-            if let Some(info) = discover().into_iter().find(|i| i.pid == pid) {
+            if let Some(info) = discover().into_iter().find(|i| written_by(i, pid, spawned)) {
                 break info;
             }
             if let Some(status) = child.try_wait()? {
@@ -713,6 +723,21 @@ fn reads_the_pinned_checksum_of_this_version_only() {
         sha256_hex(b"abc"),
         "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
     );
+}
+
+#[cfg(test)]
+#[test]
+fn a_launch_ignores_the_file_a_dead_blender_left_under_its_pid() {
+    let file = |pid: u32, started_unix: u64| -> InstanceFile {
+        serde_json::from_value(serde_json::json!({
+            "pid": pid, "pipe": "p", "token": "t", "blender_version": "5.2",
+            "bridge_version": "0", "headless": true, "started_unix": started_unix,
+        }))
+        .unwrap()
+    };
+    assert!(!written_by(&file(8, 99), 8, 100));
+    assert!(written_by(&file(8, 100), 8, 100));
+    assert!(!written_by(&file(12, 101), 8, 100));
 }
 
 #[cfg(test)]

@@ -18,6 +18,8 @@ distributed under the same Apache License 2.0 (see `LICENSE`). Forked from upstr
   `crates/server/tests/e2e.rs` (number of tools), `README.md`.
 - `crates/bridge/src/ops/mesh_edit.rs`, `crates/proto/src/args.rs`: `fill_holes` closes loops that Blender's own fill
   refuses and reports the ones left; new `delete_pieces`.
+- `crates/server/src/sessions.rs`: launching ignores the instance file that a killed Blender left under a reused pid.
+- `crates/server/src/tools.rs`: `mesh_edit op=delete_pieces` is refused, by name, when the bridge is upstream's.
 - `crates/bridge/src/ops/io.rs`: `verify_reimport` ignores the bone shapes of the glTF importer; exporting a rigged mesh
   without its armature warns.
 - `crates/bridge/src/ops/measure.rs`: `islands` says how many pieces are left once coincident vertices are joined.

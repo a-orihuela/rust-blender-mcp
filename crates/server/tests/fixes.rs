@@ -215,6 +215,29 @@ assert set(me.polygons[6].vertices) == {0, 1, 2, 3} and me.polygons[6].material_
 
 #[test]
 #[ignore = "needs Blender installed"]
+fn filling_holes_does_not_give_lone_faces_a_second_skin() {
+    let mut m = Mcp::launch();
+    // Hair cards: one alone, and two that touch at a corner.
+    m.ok(
+        "exec",
+        json!({"code": r#"
+def add(name, co, faces):
+    me = D.meshes.new(name)
+    me.from_pydata(co, [], faces)
+    C.scene.collection.objects.link(D.objects.new(name, me))
+add("Card", [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)], [(0, 1, 2, 3)])
+add("Cards", [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (2, 1, 0), (2, 2, 0), (1, 2, 0)], [(0, 1, 2, 3), (2, 4, 5, 6)])
+"#}),
+    );
+    for name in ["Card", "Cards"] {
+        let (text, data) = m.ok("mesh_edit", json!({"objects": [name], "op": "fill_holes"}));
+        assert!(text.contains("counts unchanged"), "{text}");
+        assert_eq!(data["objects"][0]["open_borders"], 1, "{text}");
+    }
+}
+
+#[test]
+#[ignore = "needs Blender installed"]
 fn exec_tells_groups_and_bones_and_does_not_export() {
     let mut m = Mcp::launch();
     m.ok("exec", json!({"code": SKINNED}));

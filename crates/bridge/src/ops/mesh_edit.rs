@@ -96,7 +96,8 @@ def borders():
 
 def one_face(border):
     """A face over a simple loop, in order. holes_fill refuses a loop whose
-    corners are already joined across, as in creased meshes."""
+    corners are already joined across, as in creased meshes. None when the
+    loop is the outline of a lone face, which is no hole."""
     rim, edge, at, loop = set(border), border[0], border[0].verts[0], []
     while True:
         loop.append(at)
@@ -116,15 +117,11 @@ for border in list(borders()):
         for v in e.verts:
             ends[v] = ends.get(v, 0) + 1
     new = []
-    # A border that the selection cuts has loose ends: there is no hole to fill.
+    # A border that the selection cuts has loose ends, and one that crosses
+    # itself may go around faces that touch at a corner: only a simple loop is
+    # surely a hole.
     if all(n == 2 for n in ends.values()) and len(border) > 2:
         new = one_face(border)
-    if not new and all(n % 2 == 0 for n in ends.values()):
-        try:
-            geom = bmesh.ops.triangle_fill(bm, edges=border, use_beauty=True)["geom"]
-            new = [g for g in geom if isinstance(g, bmesh.types.BMFace)]
-        except RuntimeError:
-            pass
     if any(len(e.link_faces) > 2 for f in new for e in f.edges):
         bmesh.ops.delete(bm, geom=new, context="FACES_ONLY")
         new = []
