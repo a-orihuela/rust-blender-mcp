@@ -1,6 +1,5 @@
 ---
 updated: 2026-12-22
-merge: auto
 ---
 
 # rust-blender-mcp (fork)

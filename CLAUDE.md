@@ -30,4 +30,4 @@ when it is specific to that game.
 ## Workflow
 
 Branch `claude/<topic>` → tests → `/code-review` → PR (body with `## Pruebas`, `## Riesgo`, `## Cómo revertir`).
-Commands, traps and the merge policy are in `.claude/notes/index.md`.
+Commands and traps are in `.claude/notes/index.md`.
