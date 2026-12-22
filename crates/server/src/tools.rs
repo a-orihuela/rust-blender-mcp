@@ -10,8 +10,8 @@ use base64::Engine;
 use bmcp_proto::{
     AnimateArgs, AssetArgs, BakeArgs, BatchArgs, ExecArgs, FailKind, FileAction, FileArgs,
     InspectArgs, LookArgs, MaterialArgs, MeasureArgs, MeshEditArgs, MeshEditOp, ModifierArgs,
-    NodesArgs, ObjectArgs, Op, RenderAction, RenderArgs, Reply, RigArgs, SceneArgs, SetArgs,
-    StageArgs, UndoArgs, UvArgs,
+    NodesArgs, ObjectAction, ObjectArgs, Op, RenderAction, RenderArgs, Reply, RigArgs, SceneArgs,
+    SetArgs, StageArgs, UndoArgs, UvArgs,
 };
 use rmcp::handler::server::{router::tool::ToolRouter, tool::ToolCallContext, wrapper::Parameters};
 use rmcp::model::{
@@ -249,10 +249,15 @@ impl BlenderServer {
     }
 
     /// The refusal for a bridge without this fork's additions (upstream's
-    /// announces no `rig`), which could not even decode a request for `what`.
+    /// announces no `rig`, the fork's first one no `iso`), which could not even
+    /// decode a request for `what`, or would ignore the arguments it lacks.
     async fn without_fork(&self, what: &str) -> Option<CallToolResult> {
+        let needs = match what {
+            "rig" | "delete_pieces" => "rig",
+            _ => "iso",
+        };
         let client = self.sessions.client().await.ok()?;
-        (!client.ack.capabilities.iter().any(|c| c == "rig")).then(|| {
+        (!client.ack.capabilities.iter().any(|c| c == needs)).then(|| {
             error_result(format!(
                 "The Blender bridge (pid {}, version {}) does not support {what}. Install this server's extension (rust-blender-mcp install) and restart that Blender, or launch a new session.",
                 client.info.pid, client.ack.bridge_version
@@ -950,12 +955,17 @@ impl BlenderServer {
     }
 
     #[tool(
-        description = "Objects without a script: create primitives, lights, cameras, empties, text, curves from points or splines and collection instances; transform (yaw_only keeps objects upright); duplicate; delete; parent; join; apply transforms; move the origin; collections (move, create, rename, reparent, flags); select; show or hide; rename; convert to mesh; drop onto the surface below; drape onto chosen surface objects (rigidly by origin or lowest point, optionally tilted to the surface normal, or vertex by vertex); scatter seeded copies (linked by default) over surface meshes, avoiding exclude footprints, with structured placement data; set or remove custom properties; proxy (lighter viewport only). shared_policy decides what apply, origin, convert and join do to data shared with other objects. Takes names or globs. One undo step."
+        description = "Objects without a script: create primitives, lights, cameras, empties, text, curves from points or splines and collection instances; transform (yaw_only keeps objects upright); duplicate; delete; parent; join; apply transforms; move the origin; fit (scale a model to the height and width of its tile, origin at the centre of the base); collections (move, create, rename, reparent, flags); select; show or hide; rename; convert to mesh; drop onto the surface below; drape onto chosen surface objects (rigidly by origin or lowest point, optionally tilted to the surface normal, or vertex by vertex); scatter seeded copies (linked by default) over surface meshes, avoiding exclude footprints, with structured placement data; set or remove custom properties; proxy (lighter viewport only). shared_policy decides what apply, origin, convert and join do to data shared with other objects. Takes names or globs. One undo step."
     )]
     async fn object(
         &self,
         Parameters(args): Parameters<ObjectArgs>,
     ) -> Result<CallToolResult, McpError> {
+        if args.action == ObjectAction::Fit
+            && let Some(old) = self.without_fork("object action=fit").await
+        {
+            return Ok(old);
+        }
         self.run(Op::Object(Box::new(args))).await
     }
 
@@ -1030,12 +1040,17 @@ impl BlenderServer {
     }
 
     #[tool(
-        description = "Set up a scene for a good render in one call: a camera that frames the targets (with optional 2-point architectural perspective, clip, lens shift and depth of field), studio or sun lighting sized to them, a world colour or local HDRI with rotation, a ground plane or shadow catcher, colour management (view transform, exposure, look), and engine, samples and resolution. Everything it makes is named Stage_* and replaced when called again. viewpoint_action saves the scene camera's pose, lens, shift, clipping, depth of field, resolution and colour management under a name in the .blend, and loads, lists or deletes saved viewpoints."
+        description = "Set up a scene for a good render in one call: a camera that frames the targets (perspective, or ortho at a fixed isometric angle and scale to see a model as a tile board shows it; with optional 2-point architectural perspective, clip, lens shift and depth of field), studio or sun lighting sized to them, a world colour or local HDRI with rotation, a ground plane or shadow catcher, colour management (view transform, exposure, look), and engine, samples and resolution. Everything it makes is named Stage_* and replaced when called again. viewpoint_action saves the scene camera's pose, lens, shift, clipping, depth of field, resolution and colour management under a name in the .blend, and loads, lists or deletes saved viewpoints."
     )]
     async fn stage(
         &self,
         Parameters(args): Parameters<StageArgs>,
     ) -> Result<CallToolResult, McpError> {
+        if (args.ortho || args.ortho_scale.is_some() || args.elevation.is_some())
+            && let Some(old) = self.without_fork("stage ortho or elevation").await
+        {
+            return Ok(old);
+        }
         self.run(Op::Stage(args)).await
     }
 
@@ -1082,17 +1097,25 @@ impl BlenderServer {
                 client.info.pid, client.ack.bridge_version
             )));
         }
-        let added = args.steps.iter().find_map(|s| match s.op.as_str() {
+        let added = args.steps.iter().filter_map(|s| match s.op.as_str() {
             "rig" => Some("rig"),
             "mesh_edit" if s.args.get("op") == Some(&json!("delete_pieces")) => {
                 Some("delete_pieces")
             }
+            "object" if s.args.get("action") == Some(&json!("fit")) => Some("object action=fit"),
+            "stage"
+                if ["ortho", "ortho_scale", "elevation"]
+                    .iter()
+                    .any(|k| s.args.contains_key(*k)) =>
+            {
+                Some("stage ortho or elevation")
+            }
             _ => None,
         });
-        if let Some(what) = added
-            && let Some(old) = self.without_fork(what).await
-        {
-            return Ok(old);
+        for what in added {
+            if let Some(old) = self.without_fork(what).await {
+                return Ok(old);
+            }
         }
         self.run(Op::Batch(args)).await
     }

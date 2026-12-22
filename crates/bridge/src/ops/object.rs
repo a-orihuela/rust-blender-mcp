@@ -17,6 +17,8 @@ use bmcp_proto::{ObjectAction, ObjectArgs, Reply};
 use pyo3::prelude::*;
 use serde_json::{Map, Value, json};
 
+mod fit;
+
 /// kind, add operator, fixed operator argument.
 type Kind = (
     &'static str,
@@ -1404,6 +1406,7 @@ pub fn run(py: Python<'_>, a: &ObjectArgs) -> OpResult {
             let notes = guard_shared(py, &objs, policy, "origin")?;
             with_notes(notes, origin(py, a, &objs))
         }
+        ObjectAction::Fit => fit::run(py, a, &objs),
         ObjectAction::Collection => {
             let name = a
                 .collection

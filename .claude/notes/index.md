@@ -16,6 +16,10 @@ Reglas en `CLAUDE.md`; archivos del original modificados, en `FORK.md`.
 - Herramienta `rig` (pesos y huesos): receta para caras deformadas y límites en `docs/rig.md`.
 - `rig action=curl` (cierra manos sin huesos de dedos): `crates/bridge/src/ops/rig/curl.rs` y `crates/geom/src/curl.rs`. Mismo
   resultado que `hand_bend.py` de iso-editor (diferencia < 1e-7 en 3 personajes, con y sin inclinación).
+- Tableros isométricos (`docs/iso.md`): `stage ortho/ortho_scale/elevation` (`ops/stage/ortho.rs`) y `object action=fit`
+  (`ops/object/fit.rs`, equivale a escalar y centrar de `prepare_prop.py`); aritmética en `crates/geom/src/iso.rs`.
+- Argumento nuevo en una herramienta existente: un puente antiguo lo ignora sin avisar; añadirlo a `without_fork` y a su
+  gemelo de `batch` en `crates/server/src/tools.rs`.
 - Peticiones de los proyectos: `CLAUDE.md` y `.github/ISSUE_TEMPLATE/capability-request.md`.
 - `crates/server/tests/e2e.rs` comprueba el número exacto de herramientas.
 - Definiciones recortadas: `crates/server/src/brief.rs`. Una herramienta nueva necesita su resumen en `SUMMARIES` (sin él

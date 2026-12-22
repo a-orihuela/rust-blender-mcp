@@ -91,7 +91,7 @@ const SUMMARIES: &[(&str, &str)] = &[
     ),
     (
         "object",
-        "Objects: create (primitives, lights, cameras, empties, text, curves, instances), transform, duplicate, delete, parent, join, apply, origin, collections, select, visibility, rename, convert, drop and drape onto surfaces, scatter copies, custom properties, proxy. Names or globs.",
+        "Objects: create (primitives, lights, cameras, empties, text, curves, instances), transform, duplicate, delete, parent, join, apply, origin, fit (scale to a tile, origin at the base), collections, select, visibility, rename, convert, drop and drape onto surfaces, scatter copies, custom properties, proxy. Names or globs.",
     ),
     (
         "render",
@@ -111,7 +111,7 @@ const SUMMARIES: &[(&str, &str)] = &[
     ),
     (
         "stage",
-        "Set up a scene for a good render in one call: camera framing the targets, lighting, world, ground, colour management, engine and resolution. Its Stage_* objects are replaced when called again. viewpoint_action saves and loads viewpoints.",
+        "Set up a scene for a good render in one call: camera framing the targets (perspective, or ortho isometric), lighting, world, ground, colour management, engine and resolution. Its Stage_* objects are replaced when called again. viewpoint_action saves and loads viewpoints.",
     ),
     (
         "uv",

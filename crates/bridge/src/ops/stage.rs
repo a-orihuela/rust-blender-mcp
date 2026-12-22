@@ -11,6 +11,8 @@ use bmcp_proto::{MaterialArgs, NodeSpec, Reply, StageArgs};
 use pyo3::prelude::*;
 use serde_json::{Map, Value, json};
 
+mod ortho;
+
 const LIGHTS: &[&str] = &["Stage_Key", "Stage_Fill", "Stage_Rim", "Stage_Sun"];
 
 fn add(a: V3, b: V3, k: f64) -> V3 {
@@ -344,6 +346,7 @@ fn apply_camera_tuning(
 }
 
 pub fn run(py: Python<'_>, a: &StageArgs) -> OpResult {
+    ortho::check(a)?;
     let has_cam_tuning = a.lens.is_some()
         || a.two_point
         || a.clip.is_some()
@@ -527,8 +530,11 @@ fn stage(py: Python<'_>, a: &StageArgs) -> OpResult {
                 None => angle_dir("iso").unwrap(),
             },
         };
+        let view = ortho::tilt(view, a)?;
 
-        if a.camera.is_some() {
+        if ortho::wanted(a) {
+            ortho::place_camera(py, &scene, b, view, a, &mut done)?;
+        } else if a.camera.is_some() {
             if a.two_point && (view[0] * view[0] + view[1] * view[1]).sqrt() < 1e-6 {
                 return Err(invalid(
                     "two_point cannot be used with a straight-down or straight-up camera",
@@ -805,7 +811,9 @@ fn stage(py: Python<'_>, a: &StageArgs) -> OpResult {
         json!({
             "name": cam_obj.string("name")?,
             "location": pos,
+            "type": cam_data.string("type")?,
             "lens": cam_data.f("lens")?,
+            "ortho_scale": cam_data.f("ortho_scale")?,
             "shift": [cam_data.f("shift_x")?, cam_data.f("shift_y")?],
             "clip": [cam_data.f("clip_start")?, cam_data.f("clip_end")?],
             "two_point": a.two_point,
@@ -1019,7 +1027,12 @@ fn summary(name: &str, vp: &Value) -> String {
         at(1),
         at(2)
     );
-    if let Some(lens) = vp["lens"].as_f64() {
+    if vp["type"] == "ORTHO" {
+        s.push_str(&format!(
+            " ortho scale {}",
+            num(vp["ortho_scale"].as_f64().unwrap_or_default())
+        ));
+    } else if let Some(lens) = vp["lens"].as_f64() {
         s.push_str(&format!(" {} mm", num(lens)));
     }
     s.push_str(&format!(
