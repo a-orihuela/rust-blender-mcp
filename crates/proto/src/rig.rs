@@ -42,6 +42,7 @@ pub enum RigAction {
 /// the same values suit both hands and any size.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
 pub struct RigCurl {
     /// Degrees from the start to the end of the bend (default 125).
     #[serde(default)]
@@ -77,6 +78,7 @@ pub struct RigCurl {
 /// The part of space beyond a point on the line between two bones.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
 pub struct RigAbove {
     /// Bone whose head is 0.
     pub from: String,
@@ -98,6 +100,7 @@ pub struct RigAbove {
 /// criteria given.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
 pub struct RigSelect {
     /// World box [[min x, y, z], [max x, y, z]].
     #[serde(default)]
@@ -198,6 +201,22 @@ mod tests {
         assert!(args(json!({"action": "merge"})).mutates());
         assert!(args(json!({"action": "curl"})).mutates());
         assert!(!args(json!({"action": "merge", "dry_run": true})).mutates());
+    }
+
+    /// The server checks the names of the arguments, not what is inside them.
+    #[test]
+    fn misspelt_nested_fields_are_refused() {
+        for bad in [
+            json!({"select": {"bone": ["Head"]}}),
+            json!({"select": {"above": {"from": "Neck", "to": "Head", "untli": 1}}}),
+            json!({"curl": {"keep_gruop": "Thumb"}}),
+            json!({"curl": {"keep": {"bound": []}}}),
+        ] {
+            assert!(
+                serde_json::from_value::<RigArgs>(bad.clone()).is_err(),
+                "{bad}"
+            );
+        }
     }
 
     #[test]
