@@ -55,4 +55,5 @@ Reglas en `CLAUDE.md`; archivos del original modificados, en `FORK.md`.
   sin la DLL junto al `.exe` se detiene y lo dice.
 - «session failed: … (os error 2)» al lanzar: un Blender matado deja `instances/<pid>.json` y Windows reutiliza el pid. Fallo del
   original (lo provoca su propia prueba `sweep_a_dead_instance…`), corregido en `sessions.rs` (`written_by`).
+- Sin GitHub Actions en el fork: decisión del usuario (2026-12-22), por el coste. Las comprobaciones se ejecutan en local.
 - No cerrar procesos `blender-mcp.exe` ni `rust-blender-mcp.exe`: son de otras sesiones.

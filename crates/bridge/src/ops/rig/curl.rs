@@ -68,27 +68,20 @@ fn strongest(row: &Row) -> Option<u32> {
 }
 
 /// Vertices that must not move: `keep` and `keep_group`.
-fn kept(rig: &Rig<'_>, skin: &Skin<'_>, c: &RigCurl) -> Result<HashSet<usize>, OpErr> {
+fn kept(
+    rig: &Rig<'_>,
+    skin: &Skin<'_>,
+    c: &RigCurl,
+    notes: &mut Vec<String>,
+) -> Result<HashSet<usize>, OpErr> {
     let mut out = HashSet::new();
     if let Some(s) = &c.keep {
         let picked = pick_by(rig, skin, Some(s), 0.0)?;
         out.extend(picked.verts.iter().map(|(i, _)| *i));
+        notes.extend(picked.notes.iter().map(|n| format!("keep: {n}")));
     }
     if let Some(name) = &c.keep_group {
-        let group = skin.obj.g("vertex_groups")?.call_method1("get", (name,))?;
-        if !group.is_none() {
-            let wanted = group.g("index")?.extract::<usize>()?;
-            for (i, v) in skin.mesh.g("vertices")?.try_iter()?.enumerate() {
-                for g in v?.g("groups")?.try_iter()? {
-                    let g = g?;
-                    if g.g("group")?.extract::<usize>()? == wanted
-                        && g.g("weight")?.extract::<f32>()? > 0.5
-                    {
-                        out.insert(i);
-                    }
-                }
-            }
-        }
+        out.extend(masks::members(skin, name)?);
     }
     Ok(out)
 }
@@ -113,15 +106,7 @@ pub(super) fn run(py: Python<'_>, a: &RigArgs) -> OpResult {
         ));
     }
     if let Some(name) = &c.keep_group {
-        let mut found = false;
-        for skin in &skins {
-            found |= skin.obj.g("vertex_groups")?.contains(name)?;
-        }
-        if !found {
-            return Err(invalid(format!(
-                "no mesh here has a vertex group named '{name}'"
-            )));
-        }
+        masks::exists(&skins, name)?;
     }
     let hands = rig.find(&a.bones)?;
     let families: Vec<HashSet<u32>> = hands.iter().map(|h| family(&rig, *h)).collect();
@@ -139,13 +124,15 @@ pub(super) fn run(py: Python<'_>, a: &RigArgs) -> OpResult {
 
     // The hands share no vertex, so each one bends the untouched positions.
     let mut picked = Vec::new();
+    let mut notes = Vec::new();
     for skin in &skins {
         let chosen = pick(&rig, skin, a)?;
-        picked.push((chosen, kept(&rig, skin, c)?));
+        notes.extend(chosen.notes.iter().cloned());
+        let keep = kept(&rig, skin, c, &mut notes)?;
+        picked.push((chosen, keep));
     }
     let mut points: Vec<Vec<V3>> = skins.iter().map(|s| s.points.clone()).collect();
     let mut parts: Vec<Vec<Part>> = skins.iter().map(|_| Vec::new()).collect();
-    let mut notes = Vec::new();
     for (hand, own) in hands.iter().zip(&families) {
         let bone = &rig.bones[*hand];
         let direction = c.direction.unwrap_or(PALM_DOWN);

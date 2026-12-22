@@ -22,6 +22,7 @@ pub mod curl;
 pub mod inventory;
 pub mod iso;
 pub mod skeleton;
+pub mod surface;
 pub mod weights;
 pub use inventory::*;
 

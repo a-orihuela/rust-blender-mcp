@@ -16,7 +16,9 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 mod curl;
+mod masks;
 mod skeleton;
+mod surface;
 
 type V3 = [f64; 3];
 
@@ -226,6 +228,18 @@ fn scope<'py>(py: Python<'py>, a: &RigArgs) -> Result<(Rig<'py>, Vec<Skin<'py>>)
             skins.push(Skin::read(o, &rig)?);
         }
     }
+    let keep = a.curl.as_ref().and_then(|c| c.keep.as_ref());
+    for s in a.select.iter().chain(keep) {
+        if let Some(name) = &s.group {
+            masks::exists(&skins, name)?;
+        }
+        // Each mesh has a face nearest to the seed, but only one is meant.
+        if s.surface.is_some() && skins.len() > 1 {
+            return Err(invalid(
+                "select.surface needs a single mesh in objects, the one with the surface",
+            ));
+        }
+    }
     Ok((rig, skins))
 }
 
@@ -371,10 +385,21 @@ impl<'py> Skin<'py> {
     }
 }
 
+/// Vertex indices mean something in one mesh only.
+fn one_mesh(skins: &[Skin<'_>], select: Option<&RigSelect>) -> Result<(), OpErr> {
+    if skins.len() > 1 && select.is_some_and(|s| s.indices.is_some()) {
+        return Err(invalid("select.indices needs a single mesh in objects"));
+    }
+    Ok(())
+}
+
 /// The vertices an action works on, and how strongly.
+#[derive(Default)]
 struct Picked {
     /// (vertex, 0-1); 1 unless a falloff blends the edge of the region.
     verts: Vec<(usize, f64)>,
+    /// What to say of how they were found.
+    notes: Vec<String>,
 }
 
 fn pick(rig: &Rig<'_>, skin: &Skin<'_>, a: &RigArgs) -> Result<Picked, OpErr> {
@@ -416,10 +441,16 @@ fn pick_by(
             Some((axis, r.at, r.until.unwrap_or(f64::INFINITY)))
         }
     };
+    let group = s
+        .group
+        .as_deref()
+        .map(|name| masks::members(skin, name))
+        .transpose()?;
     let mut verts = Vec::new();
     for (i, (row, p)) in skin.rows.iter().zip(&skin.points).enumerate() {
         if s.unweighted && !row.is_empty()
             || indices.as_ref().is_some_and(|set| !set.contains(&i))
+            || group.as_ref().is_some_and(|set| !set.contains(&i))
             || bounds.is_some_and(|b| (0..3).any(|k| p[k] < b[k][0] || p[k] > b[k][1]))
             || !bones.is_empty()
                 && !row
@@ -440,7 +471,13 @@ fn pick_by(
         }
         verts.push((i, blend));
     }
-    Ok(Picked { verts })
+    match &s.surface {
+        Some(surface) => surface::narrow(rig, skin, surface, &verts),
+        None => Ok(Picked {
+            verts,
+            notes: Vec::new(),
+        }),
+    }
 }
 
 /// Rejects arguments that make no sense together instead of ignoring them.
@@ -516,6 +553,7 @@ fn check_args(a: &RigArgs) -> Result<(), OpErr> {
             .is_none_or(|s| s.min_weight.is_none() || !s.bones.is_empty()),
         "select.min_weight needs select.bones",
     )?;
+    masks::check(a)?;
     skeleton::check(a)?;
     match act {
         Remove => need(
@@ -605,7 +643,8 @@ fn drop_bones(
             *orphans.0.entry((lost, heir)).or_default() += 1;
         }
     }
-    let mut notes = orphans.notes(rig);
+    let mut notes = picked.notes.clone();
+    notes.extend(orphans.notes(rig));
     if let (Some(to), 1..) = (to, adopted) {
         notes.push(format!(
             "{adopted} vertices had no weight at all and went to '{}'",
@@ -629,7 +668,7 @@ fn edit_rows(
     let picked = pick(rig, skin, a)?;
     let to = rig.target(a.to.as_deref())?;
     let mut rows = skin.rows.clone();
-    let mut notes = Vec::new();
+    let mut notes = picked.notes.clone();
     match (a.action, to) {
         (RigAction::Normalize, _) => {
             let mut empty = 0;
@@ -874,7 +913,7 @@ fn describe_edit(rig: &Rig<'_>, skin: &Skin<'_>, e: &Edit) -> (String, Value) {
 }
 
 fn finish(a: &RigArgs, rig: &Rig<'_>, parts: Vec<(String, Value)>, extra: Vec<String>) -> Reply {
-    let action = format!("{:?}", a.action).to_lowercase();
+    let action = json!(a.action).as_str().unwrap_or_default().to_owned();
     let (mut lines, meshes): (Vec<String>, Vec<Value>) = parts.into_iter().unzip();
     lines.insert(
         0,
@@ -904,9 +943,7 @@ fn finish(a: &RigArgs, rig: &Rig<'_>, parts: Vec<(String, Value)>, extra: Vec<St
 
 fn edit(py: Python<'_>, a: &RigArgs) -> OpResult {
     let (rig, skins) = scope(py, a)?;
-    if skins.len() > 1 && a.select.as_ref().is_some_and(|s| s.indices.is_some()) {
-        return Err(invalid("select.indices needs a single mesh in objects"));
-    }
+    one_mesh(&skins, a.select.as_ref())?;
     let source = a
         .source
         .as_deref()
@@ -938,6 +975,7 @@ fn edit(py: Python<'_>, a: &RigArgs) -> OpResult {
 fn all_of(skin: &Skin<'_>) -> Picked {
     Picked {
         verts: (0..skin.rows.len()).map(|i| (i, 1.0)).collect(),
+        notes: Vec::new(),
     }
 }
 
@@ -1404,6 +1442,7 @@ fn report(py: Python<'_>, a: &RigArgs) -> OpResult {
         if bones.len() > MAX_LISTED {
             lines.push(format!("  ... {} more bones", bones.len() - MAX_LISTED));
         }
+        lines.extend(picked.notes.iter().map(|n| format!("  {n}")));
         for (name, bone, n) in &skin.inert {
             lines.push(format!(
                 "  group '{name}': {n} vertices in the mesh, {}",
@@ -1614,8 +1653,10 @@ fn stretch(py: Python<'_>, a: &RigArgs) -> OpResult {
     }
     let (rig, skins) = scope(py, a)?;
     let mut regions = Vec::new();
+    let mut notes = Vec::new();
     for skin in &skins {
         let picked = pick(&rig, skin, a)?;
+        notes.extend(picked.notes);
         let inside: HashSet<usize> = picked.verts.iter().map(|(i, _)| *i).collect();
         let list = skin.mesh.g("edges")?;
         let n = list.len()?;
@@ -1737,10 +1778,10 @@ fn stretch(py: Python<'_>, a: &RigArgs) -> OpResult {
             }),
         ));
     }
-    let note = format!(
+    notes.push(format!(
         "Clip '{clip}', {samples} frame(s). Armature only: other modifiers and shape keys are not counted."
-    );
-    Ok(finish(a, &rig, parts, vec![note]))
+    ));
+    Ok(finish(a, &rig, parts, notes))
 }
 
 pub fn run(py: Python<'_>, a: &RigArgs) -> OpResult {
@@ -1753,6 +1794,7 @@ pub fn run(py: Python<'_>, a: &RigArgs) -> OpResult {
         RigAction::Deform => deform(py, a),
         RigAction::Merge => merge(py, a),
         RigAction::Curl => curl::run(py, a),
+        RigAction::Mask | RigAction::RemoveMask => masks::run(py, a),
         RigAction::Create => skeleton::create(py, a),
         RigAction::AddBones => skeleton::add(py, a),
         RigAction::Bind => skeleton::bind(py, a),

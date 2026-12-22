@@ -17,7 +17,10 @@ pub(super) fn check(a: &RigArgs) -> Result<(), OpErr> {
         a.new_bones.is_empty() || matches!(act, Create | AddBones),
         "new_bones is for create and add_bones",
     )?;
-    need(!a.replace || act == Bind, "replace is for bind only")?;
+    need(
+        !a.replace || matches!(act, Bind | Mask),
+        "replace is for bind and mask only",
+    )?;
     if !act.is_skeleton() {
         return Ok(());
     }

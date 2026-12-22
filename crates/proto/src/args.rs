@@ -356,6 +356,8 @@ pub enum Shading {
     /// A UV grid texture on everything: shows stretched, flipped or missing
     /// UVs.
     UvChecker,
+    /// The vertex group `group`, a bone or a mask: 0 blue, 0.5 green, 1 red.
+    Weights,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -378,6 +380,9 @@ pub struct LookArgs {
     pub frames: Vec<i32>,
     #[serde(default)]
     pub shading: Shading,
+    /// For shading=weights: the vertex group to show.
+    #[serde(default)]
+    pub group: Option<String>,
     /// Pixels per view on its longer side (default 512, max 1536).
     #[serde(default)]
     pub size: Option<u32>,

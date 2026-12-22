@@ -15,6 +15,8 @@ use pyo3::types::PyDict;
 use std::ffi::CStr;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+mod weights;
+
 pub(crate) type V3 = [f64; 3];
 static SERIAL: AtomicU64 = AtomicU64::new(0);
 
@@ -351,6 +353,7 @@ pub(crate) fn shading_name(s: Shading) -> &'static str {
         Shading::FaceOrientation => "face_orientation",
         Shading::MaterialId => "material_id",
         Shading::UvChecker => "uv_checker",
+        Shading::Weights => "weights",
     }
 }
 
@@ -509,11 +512,13 @@ fn socket<'py>(sockets: &Obj<'py>, id: &str) -> PyResult<Obj<'py>> {
 }
 
 /// A temporary emission material for the whole view layer: face
-/// orientation (front blue, back red) or a UV grid, darkened towards grazing
+/// orientation (front blue, back red), a UV grid or the weights of a vertex
+/// group (0 blue, 0.5 green, 1 red), darkened towards grazing
 /// angles so the form still reads.
 fn diagnostic_material<'py>(
     py: Python<'py>,
     kind: Shading,
+    group: Option<&str>,
     temps: &mut Vec<(&'static str, Obj<'py>)>,
 ) -> PyResult<Obj<'py>> {
     let data = bpy(py)?.g("data")?;
@@ -556,6 +561,21 @@ fn diagnostic_material<'py>(
         tex.setattr("image", img)?;
         tex.setattr("interpolation", "Closest")?;
         (tex, "Color")
+    } else if let Some(group) = group {
+        // It reads vertex groups by name, from the deformed mesh.
+        let weight = new("ShaderNodeAttribute")?;
+        weight.setattr("attribute_name", group)?;
+        let ramp = new("ShaderNodeValToRGB")?;
+        let stops = ramp.path("color_ramp.elements")?;
+        stops.call_method1("new", (0.5,))?;
+        for (i, c) in [(0.0, 0.02, 0.9), (0.0, 0.7, 0.02), (0.9, 0.0, 0.0)]
+            .into_iter()
+            .enumerate()
+        {
+            stops.get_item(i)?.setattr("color", (c.0, c.1, c.2, 1.0))?;
+        }
+        link(&weight, "Fac", &ramp, "Fac")?;
+        (ramp, "Color")
     } else {
         let geo = new("ShaderNodeNewGeometry")?;
         let pick = mix("MIX")?;
@@ -654,6 +674,7 @@ fn shoot<'py>(
         view,
         LookView::Viewport | LookView::Image | LookView::Compare
     );
+    weights::check(a)?;
     if !framed && (a.labels || crop.is_some() || clip.is_some()) {
         return Err(invalid(
             "labels, crop and clip work with view=camera, angles, frames, viewpoints, cameras, pose or section",
@@ -698,7 +719,7 @@ fn shoot<'py>(
     // The node-based diagnostics need a render engine that runs materials.
     let shaded = matches!(
         a.shading,
-        Shading::Rendered | Shading::FaceOrientation | Shading::UvChecker
+        Shading::Rendered | Shading::FaceOrientation | Shading::UvChecker | Shading::Weights
     );
     // With a window, the solid previews are drawn by the viewport's own
     // drawing code instead of a full render: the same picture, without
@@ -712,8 +733,18 @@ fn shoot<'py>(
     } else if !viewport {
         match a.shading {
             Shading::Rendered => saved.set(&render, "engine", eevee_id(&render))?,
-            Shading::FaceOrientation | Shading::UvChecker => {
+            Shading::FaceOrientation | Shading::UvChecker | Shading::Weights => {
                 let (major, _, _): (u32, u32, u32) = bpy.path("app.version")?.extract()?;
+                if a.shading == Shading::Weights {
+                    let without = weights::without_group(scene, a, major)?;
+                    if !without.is_empty() {
+                        note.push_str(&format!(
+                            " Without that vertex group (blue): {}.",
+                            without.join(", ")
+                        ));
+                        data.insert("no_group".into(), without.into());
+                    }
+                }
                 // Eevee gained view-layer material overrides in Blender 5.0.
                 // Use Cycles on 4.x so the diagnostic works without replacing
                 // materials on objects or shared meshes.
@@ -730,7 +761,7 @@ fn shoot<'py>(
                     }
                 }
                 true_colors(scene, saved)?;
-                let mat = diagnostic_material(py, a.shading, temps)?;
+                let mat = diagnostic_material(py, a.shading, a.group.as_deref(), temps)?;
                 for layer in scene.g("view_layers")?.each()? {
                     saved.set(&layer, "material_override", &mat)?;
                 }

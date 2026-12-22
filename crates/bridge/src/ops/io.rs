@@ -5,7 +5,7 @@ use super::stat;
 use super::util::{ensure_collection, select_only, update};
 use crate::error::{OpErr, OpResult, describe, invalid};
 use crate::lookup::glob;
-use crate::px::{Obj, Px, Saved, bpy, json_to_py};
+use crate::px::{Obj, Px, Saved, bpy, json_to_py, num};
 use crate::{ctx, kwargs, lookup, snapshot};
 use bmcp_proto::{ExportArgs, ExportPreset, FileAction, FileArgs, ImportArgs, Reply, UndoArgs};
 use pyo3::prelude::*;
