@@ -39,7 +39,7 @@ impl FromStr for Definitions {
 const SUMMARIES: &[(&str, &str)] = &[
     (
         "animate",
-        "Keyframes on any property: insert, read, clear, frame range and rate, camera_path (orbit, fly-through). Check the motion with look view=frames.",
+        "Keyframes on any property: insert, read, clear, frame range and rate, camera_path (orbit, fly-through); clips of a character: list, import from other GLBs, rename, hold bones at rest. Check the motion with look view=frames.",
     ),
     (
         "assets",
@@ -71,7 +71,7 @@ const SUMMARIES: &[(&str, &str)] = &[
     ),
     (
         "material",
-        "Principled materials from plain values and image textures: set (create or update, and assign), assign, list, replace, textures, repair (imported FBX and OBJ), manifest. For anything more elaborate use nodes.",
+        "Principled materials from plain values and image textures: set (create or update, and assign), assign, list, replace, textures (also shrink them), repair (imported FBX and OBJ), manifest. For anything more elaborate use nodes.",
     ),
     (
         "measure",

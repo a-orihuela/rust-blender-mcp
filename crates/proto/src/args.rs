@@ -84,7 +84,7 @@ impl Op {
                 _ => true,
             },
             Op::Uv(a) => a.method != UvMethod::Audit,
-            Op::Animate(a) => !matches!(a.action, AnimateAction::Get),
+            Op::Animate(a) => a.mutates(),
             Op::Modifier(a) => !matches!(a.action, ModifierAction::List),
             Op::Object(a) => !(a.action == ObjectAction::Delete && a.dry_run),
             Op::Set(_) | Op::MeshEdit(_) | Op::Bake(_) => true,
@@ -1110,7 +1110,9 @@ pub enum ObjectAction {
     /// Fit a model to a tile: scale the objects and their children together,
     /// uniformly, to options.height and/or options.width (the wider side seen
     /// from above; the tightest wins), with the origin at the centre of the
-    /// base. location says where that point goes (default: where it is).
+    /// base. location says where that point goes (default: where it is). A
+    /// rigged character keeps its origin, weights and clips, and is measured
+    /// in its rest pose, or as it stands with options.pose=current.
     Fit,
     /// Collections, by options.mode: move (default; created if missing), link,
     /// unlink, exclude, create/reparent (under `parent`), rename (to `name`),
@@ -1343,7 +1345,8 @@ pub enum MaterialAction {
     Replace,
     /// Image datablocks: `mode` list (default, read-only, UDIM tiles
     /// checked), pack, unpack, set_colorspace, replace (repoint one image to
-    /// `path`) or reload, on `images` (names or globs; default all).
+    /// `path`), reload or resize (shrink to `max_size` and pack; the files
+    /// on disk stay), on `images` (names or globs; default all).
     Textures,
     /// Fix FBX and OBJ imports: data maps Non-Color, colour maps sRGB, Normal
     /// Map and Bump nodes, gloss inverted into Roughness, opacity into Alpha.
@@ -1410,9 +1413,14 @@ pub struct MaterialArgs {
     /// For replace: the material that takes the place of `name`.
     #[serde(default)]
     pub replace_with: Option<String>,
-    /// For textures: list (default), pack, unpack, set_colorspace, replace, reload.
+    /// For textures: list (default), pack, unpack, set_colorspace, replace, reload,
+    /// resize.
     #[serde(default)]
     pub mode: Option<String>,
+    /// For textures resize: the most pixels on the longer side; smaller images
+    /// stay as they are.
+    #[serde(default)]
+    pub max_size: Option<u32>,
     /// For textures: image names or globs. Default: every image.
     #[serde(default)]
     pub images: Vec<String>,
@@ -1440,8 +1448,8 @@ pub struct MaterialArgs {
     /// For set: emission colour, kelvin 800-20000.
     #[serde(default)]
     pub temperature: Option<f64>,
-    /// For reload, replace and unpack: go ahead even if edits or packed
-    /// pixels would be lost.
+    /// For reload, replace, unpack and resize: go ahead even if edits or
+    /// packed pixels would be lost.
     #[serde(default)]
     pub discard_changes: bool,
 }
@@ -1793,6 +1801,38 @@ pub enum AnimateAction {
     /// ease_in_out.
     #[serde(rename = "camera_path")]
     CameraPath,
+    /// Read only: the clips of a character (`target` is its armature or a
+    /// skinned mesh), with their frames and the bones they move.
+    Clips,
+    /// Copy clips from other files of the same skeleton (`clips`: path and
+    /// name) onto the target; nothing else of those files stays.
+    #[serde(rename = "import_clips")]
+    ImportClips,
+    /// Rename clips (`clips`: clip and name) and their NLA tracks.
+    #[serde(rename = "rename_clips")]
+    RenameClips,
+    /// Hold `bones` in their rest pose in the target's clips, or only in
+    /// those of `clips`: a head that must not nod. Keys stay, at rest values.
+    #[serde(rename = "rest_bones")]
+    RestBones,
+}
+
+/// A clip (an action that moves bones), in a file or in the scene.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct ClipRef {
+    /// For import_clips: the .glb or .gltf.
+    #[serde(default)]
+    pub path: Option<String>,
+    /// The clip as it is called now; for import_clips, only needed when the
+    /// file has several.
+    #[serde(default)]
+    pub clip: Option<String>,
+    /// Its new name. Default for import_clips: the name of the file, or that
+    /// of the clip when `clip` is given.
+    #[serde(default)]
+    pub name: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -1889,6 +1929,22 @@ pub struct AnimateArgs {
     pub curve: Option<String>,
     #[serde(default)]
     pub lens: Option<f64>,
+    /// For import_clips, rename_clips and rest_bones.
+    #[serde(default)]
+    pub clips: Vec<ClipRef>,
+    /// For rest_bones: names or globs.
+    #[serde(default)]
+    pub bones: Vec<String>,
+    /// For import_clips: first delete the clips the target has.
+    #[serde(default)]
+    pub replace: bool,
+}
+
+impl AnimateArgs {
+    /// True when the call changes the scene.
+    pub fn mutates(&self) -> bool {
+        !matches!(self.action, AnimateAction::Get | AnimateAction::Clips)
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

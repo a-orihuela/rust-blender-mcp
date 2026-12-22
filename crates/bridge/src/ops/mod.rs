@@ -43,9 +43,7 @@ use crate::error::{OpErr, OpResult, invalid};
 use crate::px::{Px, bpy};
 use crate::transport::Job;
 use crate::{ctx, prof, runtime, snapshot};
-use bmcp_proto::{
-    AnimateAction, FileAction, InspectAction, MeasureAction, MeshEditOp, NodesAction, Op, Reply,
-};
+use bmcp_proto::{FileAction, InspectAction, MeasureAction, MeshEditOp, NodesAction, Op, Reply};
 use pyo3::prelude::*;
 
 /// Turns a panic in an operation into an ordinary failure, so the caller still
@@ -142,7 +140,7 @@ fn undo_label(op: &Op) -> Option<&'static str> {
         Op::Uv(_) if op.mutates() => "uv",
         Op::Bake(_) => "bake",
         Op::Render(a) if matches!(a.action, bmcp_proto::RenderAction::Configure) => "render",
-        Op::Animate(a) if !matches!(a.action, AnimateAction::Get) => "animate",
+        Op::Animate(_) if op.mutates() => "animate",
         Op::Stage(_) if op.mutates() => "stage",
         Op::Rig(_) if op.mutates() => "rig",
         Op::Scene(_) if op.mutates() => "view_layer",

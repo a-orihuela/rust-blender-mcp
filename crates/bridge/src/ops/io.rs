@@ -301,7 +301,7 @@ fn typed_options(
 
 /// Helpers for verify_reimport: what an export should contain, and a
 /// scratch import that removes every datablock it brought in.
-const VERIFY: &CStr = cr#"
+pub(crate) const VERIFY: &CStr = cr#"
 import bpy
 
 SKIP = {"window_managers", "screens", "workspaces"}

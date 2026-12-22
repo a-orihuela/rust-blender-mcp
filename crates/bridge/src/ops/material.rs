@@ -10,6 +10,8 @@ use bmcp_proto::{MaterialAction, MaterialArgs, NodeSpec, Reply};
 use pyo3::prelude::*;
 use serde_json::{Map, Value, json};
 
+mod resize;
+
 /// channel, node id, Principled input, holds data rather than colour.
 const CHANNELS: &[(&str, &str, &str, bool)] = &[
     ("base_color", "Base Color Texture", "Base Color", false),
@@ -866,10 +868,10 @@ fn textures(py: Python<'_>, a: &MaterialArgs) -> OpResult {
     let mode = a.mode.as_deref().unwrap_or("list");
     if !matches!(
         mode,
-        "list" | "pack" | "unpack" | "set_colorspace" | "replace" | "reload"
+        "list" | "pack" | "unpack" | "set_colorspace" | "replace" | "reload" | "resize"
     ) {
         return Err(invalid(format!(
-            "unknown textures mode '{mode}' (list, pack, unpack, set_colorspace, replace, reload)"
+            "unknown textures mode '{mode}' (list, pack, unpack, set_colorspace, replace, reload, resize)"
         )));
     }
     if mode == "set_colorspace" && a.images.is_empty() {
@@ -883,6 +885,9 @@ fn textures(py: Python<'_>, a: &MaterialArgs) -> OpResult {
         ));
     }
     let images = pick_images(py, &a.images)?;
+    if mode == "resize" {
+        return resize::run(py, a, &images);
+    }
     if images.is_empty() {
         return Ok(Reply {
             text: "No images.".into(),

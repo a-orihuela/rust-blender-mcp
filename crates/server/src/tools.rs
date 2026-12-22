@@ -8,10 +8,10 @@ use crate::jobs::RenderJobs;
 use crate::sessions::{Sessions, discover, find_blender, routed, routed_pid};
 use base64::Engine;
 use bmcp_proto::{
-    AnimateArgs, AssetArgs, BakeArgs, BatchArgs, ExecArgs, FailKind, FileAction, FileArgs,
-    InspectArgs, LookArgs, MaterialArgs, MeasureArgs, MeshEditArgs, MeshEditOp, ModifierArgs,
-    NodesArgs, ObjectAction, ObjectArgs, Op, RenderAction, RenderArgs, Reply, RigArgs, SceneArgs,
-    SetArgs, StageArgs, UndoArgs, UvArgs,
+    AnimateAction, AnimateArgs, AssetArgs, BakeArgs, BatchArgs, ExecArgs, FailKind, FileAction,
+    FileArgs, InspectArgs, LookArgs, MaterialArgs, MeasureArgs, MeshEditArgs, MeshEditOp,
+    ModifierArgs, NodesArgs, ObjectAction, ObjectArgs, Op, RenderAction, RenderArgs, Reply,
+    RigArgs, SceneArgs, SetArgs, StageArgs, UndoArgs, UvArgs,
 };
 use rmcp::handler::server::{router::tool::ToolRouter, tool::ToolCallContext, wrapper::Parameters};
 use rmcp::model::{
@@ -32,6 +32,10 @@ use std::io::Cursor;
 use std::sync::Arc;
 
 const INSTRUCTIONS: &str = include_str!("instructions.md");
+
+/// What the fork's third version added, as its refusals name it.
+const CLIPS: &str = "the clip actions of animate";
+const RESIZE: &str = "material mode=resize";
 
 /// What every tool takes on top of its own arguments.
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -254,6 +258,7 @@ impl BlenderServer {
     async fn without_fork(&self, what: &str) -> Option<CallToolResult> {
         let needs = match what {
             "rig" | "delete_pieces" => "rig",
+            CLIPS | RESIZE => "clips",
             _ => "iso",
         };
         let client = self.sessions.client().await.ok()?;
@@ -955,7 +960,7 @@ impl BlenderServer {
     }
 
     #[tool(
-        description = "Objects without a script: create primitives, lights, cameras, empties, text, curves from points or splines and collection instances; transform (yaw_only keeps objects upright); duplicate; delete; parent; join; apply transforms; move the origin; fit (scale a model to the height and width of its tile, origin at the centre of the base); collections (move, create, rename, reparent, flags); select; show or hide; rename; convert to mesh; drop onto the surface below; drape onto chosen surface objects (rigidly by origin or lowest point, optionally tilted to the surface normal, or vertex by vertex); scatter seeded copies (linked by default) over surface meshes, avoiding exclude footprints, with structured placement data; set or remove custom properties; proxy (lighter viewport only). shared_policy decides what apply, origin, convert and join do to data shared with other objects. Takes names or globs. One undo step."
+        description = "Objects without a script: create primitives, lights, cameras, empties, text, curves from points or splines and collection instances; transform (yaw_only keeps objects upright); duplicate; delete; parent; join; apply transforms; move the origin; fit (scale a model to the height and width of its tile, origin at the centre of the base; rigged characters keep their clips); collections (move, create, rename, reparent, flags); select; show or hide; rename; convert to mesh; drop onto the surface below; drape onto chosen surface objects (rigidly by origin or lowest point, optionally tilted to the surface normal, or vertex by vertex); scatter seeded copies (linked by default) over surface meshes, avoiding exclude footprints, with structured placement data; set or remove custom properties; proxy (lighter viewport only). shared_policy decides what apply, origin, convert and join do to data shared with other objects. Takes names or globs. One undo step."
     )]
     async fn object(
         &self,
@@ -987,12 +992,17 @@ impl BlenderServer {
     }
 
     #[tool(
-        description = "Principled materials from plain values: colour, metallic, roughness, emission, alpha, transmission, and image textures per channel (correct colour spaces and normal map wired), with tiling via uv_scale, uv_offset and uv_rotation. set creates or updates and can assign to objects; linked_policy decides what happens to values aimed at texture-driven inputs. assign and list do the rest; replace swaps one material for another keeping slots; textures lists, packs, unpacks, recolours, repoints or reloads images; repair fixes imported FBX and OBJ materials; manifest gives JSON. For anything more elaborate use nodes."
+        description = "Principled materials from plain values: colour, metallic, roughness, emission, alpha, transmission, and image textures per channel (correct colour spaces and normal map wired), with tiling via uv_scale, uv_offset and uv_rotation. set creates or updates and can assign to objects; linked_policy decides what happens to values aimed at texture-driven inputs. assign and list do the rest; replace swaps one material for another keeping slots; textures lists, packs, unpacks, recolours, repoints, reloads or shrinks images; repair fixes imported FBX and OBJ materials; manifest gives JSON. For anything more elaborate use nodes."
     )]
     async fn material(
         &self,
         Parameters(args): Parameters<MaterialArgs>,
     ) -> Result<CallToolResult, McpError> {
+        if args.mode.as_deref() == Some("resize")
+            && let Some(old) = self.without_fork(RESIZE).await
+        {
+            return Ok(old);
+        }
         self.run(Op::Material(args)).await
     }
 
@@ -1030,12 +1040,22 @@ impl BlenderServer {
     }
 
     #[tool(
-        description = "Keyframe animation: insert keyframes on any property (with values and interpolation), read the channels and keys of a datablock, clear them, and set the scene's frame range, frame rate and current frame. camera_path keys an orbit, a fly-through or a ride along a curve. Check the motion with look view=frames."
+        description = "Keyframe animation: insert keyframes on any property (with values and interpolation), read the channels and keys of a datablock, clear them, and set the scene's frame range, frame rate and current frame. clips lists the clips of a character, import_clips brings them from other GLB files of the same skeleton, rename_clips names them and rest_bones holds bones still in them. camera_path keys an orbit, a fly-through or a ride along a curve. Check the motion with look view=frames."
     )]
     async fn animate(
         &self,
         Parameters(args): Parameters<AnimateArgs>,
     ) -> Result<CallToolResult, McpError> {
+        if matches!(
+            args.action,
+            AnimateAction::Clips
+                | AnimateAction::ImportClips
+                | AnimateAction::RenameClips
+                | AnimateAction::RestBones
+        ) && let Some(old) = self.without_fork(CLIPS).await
+        {
+            return Ok(old);
+        }
         self.run(Op::Animate(args)).await
     }
 
@@ -1103,6 +1123,14 @@ impl BlenderServer {
                 Some("delete_pieces")
             }
             "object" if s.args.get("action") == Some(&json!("fit")) => Some("object action=fit"),
+            "animate"
+                if ["clips", "import_clips", "rename_clips", "rest_bones"]
+                    .iter()
+                    .any(|k| s.args.get("action") == Some(&json!(k))) =>
+            {
+                Some(CLIPS)
+            }
+            "material" if s.args.get("mode") == Some(&json!("resize")) => Some(RESIZE),
             "stage"
                 if ["ortho", "ortho_scale", "elevation"]
                     .iter()

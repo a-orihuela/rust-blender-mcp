@@ -19,7 +19,8 @@ board will.
   meshes, if the destination needs scale 1. Modifiers measured in metres, such as a bevel, change when it is applied.
 - Data shared with other objects is copied first (`shared_policy=reject` fails instead), and so is data shared inside the
   model.
-- Rigged and animated models are refused. If a constraint or a modifier spoils the result, nothing changes and the error
+- A character with a skeleton is another matter: see [`character.md`](character.md). Animated models without one are
+  refused. If a constraint or a modifier spoils the result, nothing changes and the error
   says so.
 
 ## Seeing it as the board does

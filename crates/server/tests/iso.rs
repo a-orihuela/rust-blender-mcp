@@ -293,9 +293,6 @@ def cube(name):
 cube("Plain")
 D.objects["Plain"].copy().name = "Twin"
 C.scene.collection.objects.link(D.objects["Twin"])
-arm = D.objects.new("Rig", D.armatures.new("Rig"))
-C.scene.collection.objects.link(arm)
-cube("Body").modifiers.new("Armature", "ARMATURE").object = arm
 cube("Moving").keyframe_insert("location", frame=1)
 D.objects["Moving"].copy().name = "Lever"
 C.scene.collection.objects.link(D.objects["Lever"])
@@ -318,8 +315,6 @@ C.scene.collection.objects.link(D.objects.new("Nothing", None))
     for (objects, options, policy, why) in [
         ("Plain", &half, "reject", "shares mesh"),
         ("Plain", &half, "edit_shared", "cannot edit shared data"),
-        ("Rig", &half, "make_single_user", "rigged"),
-        ("Body", &half, "make_single_user", "rigged"),
         ("Moving", &half, "make_single_user", "animated"),
         ("Machine", &half, "make_single_user", "animated"),
         ("Strips", &half, "make_single_user", "animated"),

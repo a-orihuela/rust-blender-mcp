@@ -10,6 +10,8 @@ use crate::rna::{assign, fmt_value, resolve, split_path};
 use bmcp_proto::{AnimateAction, AnimateArgs, Reply};
 use pyo3::prelude::*;
 
+pub(crate) mod clips;
+
 /// Every F-curve that animates this datablock, with the collection holding it.
 pub(crate) fn channels<'py>(id: &Obj<'py>) -> PyResult<Vec<(Obj<'py>, Obj<'py>)>> {
     let mut out = Vec::new();
@@ -402,5 +404,9 @@ pub fn run(py: Python<'_>, a: &AnimateArgs) -> OpResult {
         AnimateAction::Clear => clear(py, a),
         AnimateAction::Range => range(py, a),
         AnimateAction::CameraPath => crate::ops::camera_path::run(py, a),
+        AnimateAction::Clips => clips::list(py, a),
+        AnimateAction::ImportClips => clips::import(py, a),
+        AnimateAction::RenameClips => clips::rename(py, a),
+        AnimateAction::RestBones => clips::rest_bones(py, a),
     }
 }
