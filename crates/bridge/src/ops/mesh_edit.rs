@@ -77,6 +77,88 @@ for face in [f for f in bm.faces if f not in before]:
             break
 "#;
 
+/// Closes the borders among E that holes_fill gave up on, one at a time, and
+/// counts the ones still open in `left`.
+const FILL_REST: &CStr = cr#"
+def borders():
+    todo = {e for e in E if e.is_valid and e.is_boundary}
+    while todo:
+        start = todo.pop()
+        found, stack = [start], [start]
+        while stack:
+            for v in stack.pop().verts:
+                for e in v.link_edges:
+                    if e in todo:
+                        todo.remove(e)
+                        found.append(e)
+                        stack.append(e)
+        yield found
+
+def one_face(border):
+    """A face over a simple loop, in order. holes_fill refuses a loop whose
+    corners are already joined across, as in creased meshes. None when the
+    loop is the outline of a lone face, which is no hole."""
+    rim, edge, at, loop = set(border), border[0], border[0].verts[0], []
+    while True:
+        loop.append(at)
+        at = edge.other_vert(at)
+        if at is loop[0]:
+            break
+        edge = next(e for e in at.link_edges if e in rim and e is not edge)
+    try:
+        return [bm.faces.new(loop)]
+    except ValueError:
+        return []
+
+left = 0
+for border in list(borders()):
+    ends = {}
+    for e in border:
+        for v in e.verts:
+            ends[v] = ends.get(v, 0) + 1
+    new = []
+    # A border that the selection cuts has loose ends, and one that crosses
+    # itself may go around faces that touch at a corner: only a simple loop is
+    # surely a hole.
+    if all(n == 2 for n in ends.values()) and len(border) > 2:
+        new = one_face(border)
+    if any(len(e.link_faces) > 2 for f in new for e in f.edges):
+        bmesh.ops.delete(bm, geom=new, context="FACES_ONLY")
+        new = []
+    if not new or any(e.is_boundary for e in border):
+        left += 1
+    beside = next((f for e in border for f in e.link_faces if f not in new), None)
+    for f in new:
+        if beside:
+            f.material_index, f.smooth = beside.material_index, beside.smooth
+"#;
+
+/// Deletes the pieces of up to MAX faces that lie wholly in F. Pieces that
+/// touch within DIST are one: importers split vertices along UV seams.
+const DELETE_PIECES: &CStr = cr#"
+root = {v: v for v in bm.verts}
+
+def find(v):
+    while root[v] is not v:
+        root[v] = root[root[v]]
+        v = root[v]
+    return v
+
+for a, b in bmesh.ops.find_doubles(bm, verts=bm.verts[:], dist=DIST)["targetmap"].items():
+    root[find(a)] = find(b)
+for e in bm.edges:
+    root[find(e.verts[0])] = find(e.verts[1])
+pieces = {}
+for f in bm.faces:
+    pieces.setdefault(find(f.verts[0]), []).append(f)
+chosen = set(F)
+gone = [p for p in pieces.values() if len(p) <= MAX and all(f in chosen for f in p)]
+total, sizes = len(pieces), sorted(len(p) for p in gone)
+if len(gone) < total:
+    lost = {find(f.verts[0]) for p in gone for f in p}
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if find(v) in lost], context="VERTS")
+"#;
+
 /// A MeshSelect resolved for one object.
 struct Pick<'py> {
     domain: &'static str,
@@ -403,7 +485,8 @@ fn select_domain(op: MeshEditOp) -> Option<&'static str> {
         // Loose edges and vertices have no face to be selected by.
         DeleteLoose => Some("VERT"),
         Merge | Normals | Flip | Triangulate | Quads | FillHoles | Degenerate | Dissolve
-        | ShadeSmooth | ShadeFlat | Symmetrize | Extrude | Inset | SetFaceMaterial => Some("FACE"),
+        | DeletePieces | ShadeSmooth | ShadeFlat | Symmetrize | Extrude | Inset
+        | SetFaceMaterial => Some("FACE"),
         Decimate | Subdivide | Remesh | ShadeAuto | ConvexHull | Boolean | SeparateLoose
         | SeparateMaterial | SetGeometry => None,
     }
@@ -581,6 +664,10 @@ struct Done {
     /// The mesh had custom normals that the edit rebuilt without being asked
     /// to keep them.
     normals_changed: bool,
+    /// Borders that fill_holes could not close.
+    open: Option<usize>,
+    /// Faces of each piece that delete_pieces removed, and the pieces there were.
+    pieces: Option<(Vec<usize>, usize)>,
 }
 
 fn one(
@@ -686,7 +773,25 @@ fn edit<'py>(
                 b.set("before", b.eval(c"set(bm.faces)")?)?;
                 let kw = kwargs!(py, "edges" => b.eval(c"E")?, "sides" => 0);
                 b.op("holes_fill", &kw)?;
+                py.run(FILL_REST, Some(&b.scope), None)?;
                 py.run(ORIENT_NEW, Some(&b.scope), None)?;
+                done.open = Some(b.eval(c"left")?.extract()?);
+                Ok(())
+            })?
+        }
+        MeshEditOp::DeletePieces => {
+            done.picked = with_bmesh(py, &mesh, pick, |b| {
+                b.set("MAX", a.max_faces)?;
+                b.set("DIST", a.distance.unwrap_or(1e-4))?;
+                py.run(DELETE_PIECES, Some(&b.scope), None)?;
+                let (sizes, total): (Vec<usize>, usize) = b.eval(c"(sizes, total)")?.extract()?;
+                if total > 0 && sizes.len() == total {
+                    return Err(invalid(format!(
+                        "all {total} piece(s) of '{}' match, which would leave it empty: lower max_faces or use select",
+                        o.string("name")?
+                    )));
+                }
+                done.pieces = Some((sizes, total));
                 Ok(())
             })?
         }
@@ -997,7 +1102,7 @@ fn check_args(a: &MeshEditArgs) -> Result<(), OpErr> {
     }
     if a.select.is_some() && select_domain(a.op).is_none() {
         return Err(invalid(format!(
-            "select does not work with {:?}: it acts on the whole mesh. It works with merge, normals, flip, triangulate, quads, fill_holes, delete_loose, degenerate, dissolve, shade_smooth, shade_flat, symmetrize, extrude, inset, bevel, set_face_material and set_sharp",
+            "select does not work with {:?}: it acts on the whole mesh. It works with merge, normals, flip, triangulate, quads, fill_holes, delete_loose, delete_pieces, degenerate, dissolve, shade_smooth, shade_flat, symmetrize, extrude, inset, bevel, set_face_material and set_sharp",
             a.op
         )));
     }
@@ -1009,6 +1114,11 @@ fn check_args(a: &MeshEditArgs) -> Result<(), OpErr> {
     }
     if a.keep_modifier && a.op != MeshEditOp::Boolean {
         return Err(invalid("keep_modifier only applies to boolean"));
+    }
+    if (a.op == MeshEditOp::DeletePieces) != a.max_faces.is_some() {
+        return Err(invalid(
+            "delete_pieces needs max_faces, the largest piece to remove, and no other op takes it (measure action=islands lists the pieces)",
+        ));
     }
     Ok(())
 }
@@ -1086,6 +1196,16 @@ pub fn run(py: Python<'_>, a: &MeshEditArgs) -> OpResult {
                 }
             ));
         }
+        if let Some(n) = done.open.filter(|n| *n > 0) {
+            line.push_str(&format!("; {n} open border(s) left"));
+        }
+        if let Some((gone, total)) = &done.pieces {
+            line.push_str(&format!(
+                "; {} of {total} pieces deleted ({} faces)",
+                gone.len(),
+                gone.iter().sum::<usize>()
+            ));
+        }
         match done.normals {
             Some(true) => line.push_str("; custom normals preserved"),
             Some(false) => line.push_str("; no custom normals to preserve"),
@@ -1111,6 +1231,8 @@ pub fn run(py: Python<'_>, a: &MeshEditArgs) -> OpResult {
             "after": {"verts": after.0, "faces": after.1, "tris": after.2},
             "selected": done.picked.map(|p| json!({"verts": p.verts, "edges": p.edges, "faces": p.faces})),
             "changed": done.changed,
+            "open_borders": done.open,
+            "deleted_pieces": done.pieces.as_ref().map(|(gone, _)| gone),
             "custom_normals_preserved": done.normals,
             "modifier": done.modifier,
             "evaluated": evaluated,

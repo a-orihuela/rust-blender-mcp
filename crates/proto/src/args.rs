@@ -1463,9 +1463,14 @@ pub enum MeshEditOp {
     Subdivide,
     /// Rebuild as a uniform watertight mesh with cells of `voxel_size`.
     Remesh,
+    /// Close open borders; says how many it could not close.
     FillHoles,
     /// Remove vertices and edges that belong to no face.
     DeleteLoose,
+    /// Remove separate pieces of at most `max_faces` faces; with select, only
+    /// those that lie wholly in it. Pieces that touch within `distance`
+    /// (default 0.0001), as at the UV seams of an import, count as one.
+    DeletePieces,
     /// Remove zero-area faces and zero-length edges.
     Degenerate,
     /// Dissolve edges between faces flatter than `angle` degrees (default 5).
@@ -1543,6 +1548,9 @@ pub struct MeshEditArgs {
     pub ratio: Option<f64>,
     #[serde(default)]
     pub target_tris: Option<usize>,
+    /// For delete_pieces: the largest piece to remove.
+    #[serde(default)]
+    pub max_faces: Option<usize>,
     #[serde(default)]
     pub levels: Option<u32>,
     #[serde(default)]

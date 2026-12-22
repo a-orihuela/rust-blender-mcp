@@ -8,9 +8,9 @@ use crate::sessions::{Sessions, discover, find_blender, routed, routed_pid};
 use base64::Engine;
 use bmcp_proto::{
     AnimateArgs, AssetArgs, BakeArgs, BatchArgs, ExecArgs, FailKind, FileAction, FileArgs,
-    InspectArgs, LookArgs, MaterialArgs, MeasureArgs, MeshEditArgs, ModifierArgs, NodesArgs,
-    ObjectArgs, Op, RenderAction, RenderArgs, Reply, RigArgs, SceneArgs, SetArgs, StageArgs,
-    UndoArgs, UvArgs,
+    InspectArgs, LookArgs, MaterialArgs, MeasureArgs, MeshEditArgs, MeshEditOp, ModifierArgs,
+    NodesArgs, ObjectArgs, Op, RenderAction, RenderArgs, Reply, RigArgs, SceneArgs, SetArgs,
+    StageArgs, UndoArgs, UvArgs,
 };
 use rmcp::handler::server::{router::tool::ToolRouter, tool::ToolCallContext, wrapper::Parameters};
 use rmcp::model::{
@@ -231,13 +231,13 @@ impl BlenderServer {
         Ok(())
     }
 
-    /// The refusal for a bridge that predates `rig` (upstream's has none) and
-    /// could not even decode the request.
-    async fn without_rig(&self) -> Option<CallToolResult> {
+    /// The refusal for a bridge without this fork's additions (upstream's
+    /// announces no `rig`), which could not even decode a request for `what`.
+    async fn without_fork(&self, what: &str) -> Option<CallToolResult> {
         let client = self.sessions.client().await.ok()?;
         (!client.ack.capabilities.iter().any(|c| c == "rig")).then(|| {
             error_result(format!(
-                "The Blender bridge (pid {}, version {}) does not support rig. Install this server's extension (rust-blender-mcp install) and restart that Blender, or launch a new session.",
+                "The Blender bridge (pid {}, version {}) does not support {what}. Install this server's extension (rust-blender-mcp install) and restart that Blender, or launch a new session.",
                 client.info.pid, client.ack.bridge_version
             ))
         })
@@ -976,6 +976,11 @@ impl BlenderServer {
         &self,
         Parameters(args): Parameters<MeshEditArgs>,
     ) -> Result<CallToolResult, McpError> {
+        if args.op == MeshEditOp::DeletePieces
+            && let Some(old) = self.without_fork("delete_pieces").await
+        {
+            return Ok(old);
+        }
         self.run(Op::MeshEdit(args)).await
     }
 
@@ -1032,7 +1037,7 @@ impl BlenderServer {
         description = "Skin weights and bones of meshes already bound to an armature: report which bones pull a region and what is wrong with the weights, stretch (how much a clip deforms a region), normalize, limit influences, assign a region to a bone with a soft edge, remove bones from a region, transfer weights from another mesh, turn deforming on or off, merge bones. select picks vertices in the rest pose by box, index, current bones or how far they are between two bones. Every edit reports the vertices and bones it changed; dry_run only reports. To make a face rigid: remove with keep [neck, head] above the neck, then assign the head bone above its base with falloff 0.15, and prove it with stretch; select.bones [head] keeps armour at that height out of it."
     )]
     async fn rig(&self, Parameters(args): Parameters<RigArgs>) -> Result<CallToolResult, McpError> {
-        if let Some(old) = self.without_rig().await {
+        if let Some(old) = self.without_fork("rig").await {
             return Ok(old);
         }
         self.run(Op::Rig(args)).await
@@ -1060,8 +1065,15 @@ impl BlenderServer {
                 client.info.pid, client.ack.bridge_version
             )));
         }
-        if args.steps.iter().any(|s| s.op == "rig")
-            && let Some(old) = self.without_rig().await
+        let added = args.steps.iter().find_map(|s| match s.op.as_str() {
+            "rig" => Some("rig"),
+            "mesh_edit" if s.args.get("op") == Some(&json!("delete_pieces")) => {
+                Some("delete_pieces")
+            }
+            _ => None,
+        });
+        if let Some(what) = added
+            && let Some(old) = self.without_fork(what).await
         {
             return Ok(old);
         }

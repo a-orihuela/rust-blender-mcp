@@ -1,5 +1,6 @@
 //! Files: export with engine presets, import, open/save, undo.
 
+use super::rig::armature_of;
 use super::stat;
 use super::util::{ensure_collection, select_only, update};
 use crate::error::{OpErr, OpResult, describe, invalid};
@@ -320,6 +321,10 @@ def ids():
                 out[i.as_pointer()] = i
     return out
 
+def kept(objs):
+    """Without the helper shapes the glTF importer adds, which its exporter skips."""
+    return [o for o in objs if not any(c.name == "glTF_not_exported" for c in o.users_collection)]
+
 def geometry(objs, evaluated):
     """Mesh objects, triangles and materials used by faces."""
     dg = bpy.context.evaluated_depsgraph_get() if evaluated else None
@@ -359,7 +364,10 @@ def begin(name):
 
 def measure(state):
     new = [i for p, i in ids().items() if p not in state["before"]]
-    return geometry([i for i in new if isinstance(i, bpy.types.Object)], False)
+    objs = [i for i in new if isinstance(i, bpy.types.Object)]
+    # The importer's own bone shapes are not in the file.
+    shapes = {b.custom_shape for o in objs if o.type == "ARMATURE" for b in o.pose.bones}
+    return geometry([o for o in objs if o not in shapes], False)
 
 def finish(state):
     vl = bpy.context.view_layer
@@ -389,6 +397,26 @@ def finish(state):
     vl.objects.active = state["active"]
     return len([p for p in ids() if p not in state["before"]])
 "#;
+
+/// (mesh, armature) of every mesh whose armature is not in the list.
+fn missing_armatures(exported: &[Obj<'_>]) -> PyResult<Vec<(String, String)>> {
+    let names: std::collections::HashSet<String> = exported
+        .iter()
+        .map(|o| o.string("name"))
+        .collect::<PyResult<_>>()?;
+    let mut out = Vec::new();
+    for o in exported {
+        if o.string("type")? == "MESH"
+            && let Some(arm) = armature_of(o)?
+        {
+            let arm = arm.string("name")?;
+            if !names.contains(&arm) {
+                out.push((o.string("name")?, arm));
+            }
+        }
+    }
+    Ok(out)
+}
 
 /// Imports the written file into a scratch collection, measures it and
 /// removes everything the import created. Returns the measurement and how
@@ -509,24 +537,42 @@ pub fn export(py: Python<'_>, a: &ExportArgs) -> OpResult {
         .iter()
         .filter_map(|k| a.options.get(*k).or_else(|| base.get(*k)))
         .all(|v| v.as_bool() != Some(false));
+    let exported: Vec<Obj<'_>> = if !targets.is_empty() {
+        targets.clone()
+    } else if a.selected {
+        all.iter()
+            .filter(|o| {
+                o.call_method0("select_get")
+                    .and_then(|s| s.is_truthy())
+                    .unwrap_or(false)
+            })
+            .cloned()
+            .collect()
+    } else {
+        all.clone()
+    };
+    let missing = if matches!(ext.as_str(), "obj" | "stl" | "ply" | "abc") {
+        Vec::new()
+    } else {
+        missing_armatures(&exported)?
+    };
+    for (mesh, arm) in &missing {
+        notes.push(format!(
+            "Warning: '{mesh}' is bound to '{arm}', which was not exported, so the file has no rig or animation for it: add '{arm}' to objects."
+        ));
+    }
     let verify = if a.verify_reimport {
         let helpers = PyDict::new(py);
         py.run(VERIFY, Some(&helpers), None)?;
-        let exported: Vec<Obj<'_>> = if !targets.is_empty() {
-            targets.clone()
-        } else if a.selected {
-            all.iter()
-                .filter(|o| {
-                    o.call_method0("select_get")
-                        .and_then(|s| s.is_truthy())
-                        .unwrap_or(false)
-                })
-                .cloned()
-                .collect()
-        } else {
-            all.clone()
-        };
         update(py);
+        let exported: Obj<'_> = if matches!(ext.as_str(), "glb" | "gltf") {
+            helpers
+                .get_item("kept")?
+                .ok_or_else(|| invalid("the verify helper is missing"))?
+                .call1((exported,))?
+        } else {
+            exported.into_pyobject(py)?.into_any()
+        };
         let expected = helpers
             .get_item("geometry")?
             .ok_or_else(|| invalid("the verify helper is missing"))?
@@ -589,6 +635,7 @@ pub fn export(py: Python<'_>, a: &ExportArgs) -> OpResult {
         "object_count": count,
         "size_bytes": size,
         "sha256": sha,
+        "missing_armatures": missing.iter().map(|(_, arm)| arm).collect::<std::collections::BTreeSet<_>>(),
     });
     if let Some((helpers, mut expected)) = verify {
         // STL and PLY files hold one merged mesh, without materials.
