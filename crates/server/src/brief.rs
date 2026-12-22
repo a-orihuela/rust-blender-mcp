@@ -91,7 +91,7 @@ const SUMMARIES: &[(&str, &str)] = &[
     ),
     (
         "object",
-        "Objects: create (primitives, lights, cameras, empties, text, curves, instances), transform, duplicate, delete, parent, join, apply, origin, fit (scale to a tile, origin at the base), collections, select, visibility, rename, convert, drop and drape onto surfaces, scatter copies, custom properties, proxy. Names or globs.",
+        "Objects: create (primitives, lights, cameras, empties, text, curves, instances), transform, duplicate, delete, parent, join, apply, origin, fit (scale to a tile, origin at the base; or a weapon to its length, origin at the grip), collections, select, visibility, rename, convert, drop and drape onto surfaces, scatter copies, custom properties, proxy. Names or globs.",
     ),
     (
         "render",

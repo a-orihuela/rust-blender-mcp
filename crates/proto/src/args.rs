@@ -1113,6 +1113,11 @@ pub enum ObjectAction {
     /// base. location says where that point goes (default: where it is). A
     /// rigged character keeps its origin, weights and clips, and is measured
     /// in its rest pose, or as it stands with options.pose=current.
+    /// A weapon: options.length scales it along its long axis, which is found
+    /// and turned to point the tip (the wider end; options.flip=true for the
+    /// other) towards options.axis (x, -x, y, -y, z (default), -z), then
+    /// turned options.roll degrees about it. The origin goes to options.grip,
+    /// from 0 (butt) to 1 (tip).
     Fit,
     /// Collections, by options.mode: move (default; created if missing), link,
     /// unlink, exclude, create/reparent (under `parent`), rename (to `name`),

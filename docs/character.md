@@ -1,7 +1,8 @@
 # Preparing an animated character
 
 From the files of an automatic rigger (Meshy, for one) to a single GLB for the game, without scripts. Added by this fork.
-Skin weights and hands are in [`rig.md`](rig.md); models without a skeleton, in [`iso.md`](iso.md).
+Skin weights and hands are in [`rig.md`](rig.md); models without a skeleton, in [`iso.md`](iso.md); weapons, in
+[`weapon.md`](weapon.md).
 
 1. `file action=import path=C:/hero/base.glb`
 2. `animate action=import_clips target=object:Armature replace=true clips=[{"path": "C:/hero/walk.glb"}, {"path": "C:/hero/hit_01.glb", "name": "hit"}]`

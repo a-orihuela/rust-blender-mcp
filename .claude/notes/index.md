@@ -25,6 +25,9 @@ Reglas en `CLAUDE.md`; archivos del original modificados, en `FORK.md`.
   (`ops/material/resize.rs`). Mismo resultado que `prepare_character.py`, `merge_character.py` y `prepare_prop.py` en copias
   de goblin, bran y chest (diferencia < 1e-6). `prepare_character.py` mide el fotograma actual, no el reposo que dice su
   ayuda: equivale a `options.pose=current`, y con `--lock-head` mide antes de fijar la cabeza.
+- Armas (`docs/weapon.md`): `object action=fit options.length/grip/axis/flip/roll` (`ops/object/fit/held.rs`, eje largo en
+  `crates/geom/src/axis.rs`). Mismo resultado que `prepare_weapon.py` de sf2remaster en copias inclinadas de 12 armas
+  (diferencia < 1e-6, medida por esquinas de cara: el exportador puede fundir algún vértice distinto).
 - Argumento nuevo en una herramienta existente: un puente antiguo lo ignora sin avisar; añadirlo a `without_fork` y a su
   gemelo de `batch` en `crates/server/src/tools.rs`.
 - Peticiones de los proyectos: `CLAUDE.md` y `.github/ISSUE_TEMPLATE/capability-request.md`.
