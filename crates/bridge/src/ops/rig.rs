@@ -134,7 +134,7 @@ impl<'py> Rig<'py> {
 }
 
 /// The armature a mesh is bound to, by modifier or by parenting.
-fn armature_of<'py>(o: &Obj<'py>) -> PyResult<Option<Obj<'py>>> {
+pub fn armature_of<'py>(o: &Obj<'py>) -> PyResult<Option<Obj<'py>>> {
     for m in o.g("modifiers")?.each()? {
         if m.string("type")? == "ARMATURE"
             && let Some(arm) = m.opt("object")?

@@ -8,9 +8,19 @@ distributed under the same Apache License 2.0 (see `LICENSE`). Forked from upstr
 - `CLAUDE.md`, `.claude/notes/index.md`, `FORK.md`: working notes of the fork.
 - `rig` tool (skin weights and bones): `crates/proto/src/rig.rs`, `crates/geom/src/weights.rs`,
   `crates/bridge/src/ops/rig.rs`, `crates/server/tests/rig.rs`, `crates/server/tests/rig_damage.py`, `docs/rig.md`.
+- Tests: `crates/server/tests/fixes.rs` (of the changes listed below), `crates/server/tests/support/mod.rs` (client
+  shared by the tests of the fork).
 
 ## Upstream files modified
 
 - For `rig`: `crates/proto/src/args.rs`, `crates/proto/src/lib.rs` (also the `rig` capability), `crates/geom/src/lib.rs`,
   `crates/bridge/src/ops/mod.rs`, `crates/server/src/tools.rs`, `crates/server/src/instructions.md`,
   `crates/server/tests/e2e.rs` (number of tools), `README.md`.
+- `crates/bridge/src/ops/mesh_edit.rs`, `crates/proto/src/args.rs`: `fill_holes` closes loops that Blender's own fill
+  refuses and reports the ones left; new `delete_pieces`.
+- `crates/bridge/src/ops/io.rs`: `verify_reimport` ignores the bone shapes of the glTF importer; exporting a rigged mesh
+  without its armature warns.
+- `crates/bridge/src/ops/measure.rs`: `islands` says how many pieces are left once coincident vertices are joined.
+- `crates/bridge/src/snapshot.rs`, `crates/bridge/src/ops/exec.rs`, `crates/server/tests/e2e.rs` (its text): vertex
+  groups and number of bones in the scene diff; "none detected" says what is not compared.
+- `crates/bridge/src/guard.rs`, `crates/server/src/instructions.md`: guarded scripts cannot call the export operators.

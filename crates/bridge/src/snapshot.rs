@@ -37,6 +37,9 @@ pub struct ObjSnap {
     pub geo: Option<(usize, usize)>,
     pub mods: Vec<String>,
     pub mats: Vec<String>,
+    /// Vertex group names; the weights are too many to compare on every call.
+    pub groups: Vec<String>,
+    pub bones: Option<usize>,
     pub hidden: bool,
 }
 
@@ -120,6 +123,14 @@ pub fn take(py: Python<'_>) -> PyResult<Snap> {
             };
             let mods = o.g("modifiers")?;
             let slots = o.g("material_slots")?;
+            let groups = match kind.as_str() {
+                "MESH" => names(&o.g("vertex_groups")?)?,
+                _ => Vec::new(),
+            };
+            let bones = match (&data, kind.as_str()) {
+                (Some(d), "ARMATURE") => Some(d.g("bones")?.len()?),
+                _ => None,
+            };
             objs.insert(
                 uids[i],
                 ObjSnap {
@@ -149,6 +160,8 @@ pub fn take(py: Python<'_>) -> PyResult<Snap> {
                     } else {
                         Vec::new()
                     },
+                    groups,
+                    bones,
                     hidden: hidden[i] != 0,
                 },
             );
@@ -287,6 +300,13 @@ pub fn diff(a: &Snap, b: &Snap) -> Option<String> {
         d.append(&mut sub);
         list_delta("material", &old.mats, &new.mats, &mut sub);
         d.append(&mut sub);
+        list_delta("vertex group", &old.groups, &new.groups, &mut sub);
+        d.append(&mut sub);
+        if let (Some(old), Some(new)) = (old.bones, new.bones)
+            && old != new
+        {
+            d.push(format!("bones {old} -> {new}"));
+        }
         if old.hidden != new.hidden {
             d.push(if new.hidden {
                 "hidden".into()

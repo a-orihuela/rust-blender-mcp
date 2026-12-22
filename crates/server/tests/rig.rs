@@ -1,81 +1,17 @@
 //! End-to-end test of the `rig` tool on a small character built here. Needs
 //! Blender installed, so it is ignored by default; see e2e.rs.
 
-use serde_json::{Value, json};
-use std::io::{BufRead, BufReader, Write};
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+mod support;
 
-struct Mcp {
-    child: Child,
-    stdin: ChildStdin,
-    stdout: BufReader<ChildStdout>,
-    next: u64,
-}
+use serde_json::{Value, json};
+use support::Mcp;
 
 impl Mcp {
-    /// A server with its own headless Blender holding the test character.
+    /// With the test character in the scene.
     fn start() -> Self {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_rust-blender-mcp"))
-            .arg("--factory-startup")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::inherit())
-            .spawn()
-            .expect("server starts");
-        let stdin = child.stdin.take().unwrap();
-        let stdout = BufReader::new(child.stdout.take().unwrap());
-        let mut mcp = Self {
-            child,
-            stdin,
-            stdout,
-            next: 1,
-        };
-        mcp.request("initialize", json!({"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "rig", "version": "0"}}));
-        mcp.send(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}));
-        mcp.ok("session", json!({"action": "launch", "headless": true}));
+        let mut mcp = Self::launch();
         mcp.ok("exec", json!({"code": CHARACTER}));
         mcp
-    }
-
-    fn send(&mut self, msg: &Value) {
-        writeln!(self.stdin, "{msg}").unwrap();
-        self.stdin.flush().unwrap();
-    }
-
-    fn request(&mut self, method: &str, params: Value) -> Value {
-        let id = self.next;
-        self.next += 1;
-        self.send(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
-        loop {
-            let mut line = String::new();
-            assert!(
-                self.stdout.read_line(&mut line).unwrap() > 0,
-                "the server stopped"
-            );
-            let reply: Value = serde_json::from_str(&line).unwrap();
-            if reply["id"] == json!(id) {
-                return reply["result"].clone();
-            }
-        }
-    }
-
-    /// (failed, text, structured data)
-    fn call(&mut self, tool: &str, args: Value) -> (bool, String, Value) {
-        let r = self.request("tools/call", json!({"name": tool, "arguments": args}));
-        let text = r["content"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|c| c["text"].as_str())
-            .collect::<Vec<_>>()
-            .join("\n");
-        (r["isError"] == true, text, r["structuredContent"].clone())
-    }
-
-    fn ok(&mut self, tool: &str, args: Value) -> (String, Value) {
-        let (failed, text, data) = self.call(tool, args);
-        assert!(!failed, "{tool}: {text}");
-        (text, data)
     }
 
     /// Runs `rig` on the body and returns the data of that mesh.
@@ -105,16 +41,6 @@ impl Mcp {
             include_str!("rig_damage.py")
         );
         self.ok("exec", json!({"code": code}));
-    }
-}
-
-impl Drop for Mcp {
-    fn drop(&mut self) {
-        let _ = self.request(
-            "tools/call",
-            json!({"name": "session", "arguments": {"action": "close"}}),
-        );
-        let _ = self.child.kill();
     }
 }
 

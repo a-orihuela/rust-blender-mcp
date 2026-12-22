@@ -991,14 +991,16 @@ fn describe_cast(
 }
 
 /// Flood fill over shared edges: (faces, min, max) of every island of `obj`
-/// in world space, the largest first.
+/// in world space, the largest first, and how many are left (`joined`) once
+/// vertices at the same place count as one, as mesh_edit merge would make them.
 const ISLANDS: &std::ffi::CStr = cr#"
 import bmesh
 bm = bmesh.new()
 try:
     bm.from_object(obj, dg)
+    twins = bmesh.ops.find_doubles(bm, verts=bm.verts[:], dist=1e-4)["targetmap"]
     bm.transform(obj.matrix_world)
-    seen, out = set(), []
+    seen, out, piece = set(), [], {}
     for start in bm.faces:
         if start in seen:
             continue
@@ -1009,6 +1011,7 @@ try:
             face = stack.pop()
             count += 1
             for vert in face.verts:
+                piece.setdefault(vert, set()).add(len(out))
                 for k in range(3):
                     lo[k] = min(lo[k], vert.co[k])
                     hi[k] = max(hi[k], vert.co[k])
@@ -1018,6 +1021,17 @@ try:
                         seen.add(linked)
                         stack.append(linked)
         out.append((count, lo, hi))
+    root = list(range(len(out)))
+    def find(i):
+        while root[i] != i:
+            root[i] = root[root[i]]
+            i = root[i]
+        return i
+    for a, b in twins.items():
+        both = [*piece.get(a, ()), *piece.get(b, ())]
+        for i in both[1:]:
+            root[find(i)] = find(both[0])
+    joined = sum(i == r for i, r in enumerate(root))
     out.sort(key=lambda island: -island[0])
 finally:
     bm.free()
@@ -1051,6 +1065,15 @@ fn islands(py: Python<'_>, a: &MeasureArgs) -> OpResult {
             .ok_or_else(|| invalid("islands produced no result"))?
             .extract()?;
         lines.push(format!("{name}: {} island(s)", summary.len()));
+        let joined: usize = locals
+            .get_item("joined")?
+            .ok_or_else(|| invalid("islands produced no result"))?
+            .extract()?;
+        if joined < summary.len() {
+            lines.push(format!(
+                "  only {joined} if vertices at the same place are joined: importers split them along UV seams and sharp edges. mesh_edit merge joins them."
+            ));
+        }
         for (idx, (faces, mn, mx)) in summary.iter().take(25).enumerate() {
             let sz = [mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2]];
             lines.push(format!(

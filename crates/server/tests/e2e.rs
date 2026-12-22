@@ -7170,7 +7170,7 @@ fn heavy_scene_reads_are_fast_and_bounded() {
     let rw = mcp.ok("exec", json!({"code": "1 + 1"}));
     assert!(
         rw.text.contains(
-            "changes: none detected (file marked as changed; use read_only=true for queries)"
+            "changes: none detected (weights and vertex positions are not compared; file marked as changed; use read_only=true for queries)"
         ),
         "{}",
         rw.text

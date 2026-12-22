@@ -115,7 +115,7 @@ const DENY_NAMES: &[&str] = &[
 
 /// Attribute names refused on any object: module handles that leak out of
 /// allowed modules, code-execution and persistence hooks, and operators that
-/// run files, open URLs, install add-ons or quit Blender.
+/// run files, write files, open URLs, install add-ons or quit Blender.
 const DENY_ATTRS: &[&str] = &[
     "os",
     "sys",
@@ -167,6 +167,18 @@ const DENY_ATTRS: &[&str] = &[
     "execute_preset",
     "save_as_mainfile",
     "save_mainfile",
+    "export_scene",
+    "export_anim",
+    "export_mesh",
+    "obj_export",
+    "stl_export",
+    "ply_export",
+    "usd_export",
+    "alembic_export",
+    "collection_export_all",
+    "exporter_export",
+    "grease_pencil_export_svg",
+    "grease_pencil_export_pdf",
     "expandvars",
     "expanduser",
     "savetxt",
