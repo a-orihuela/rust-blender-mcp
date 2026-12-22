@@ -161,7 +161,12 @@ fn a_weapon_points_its_tip_along_the_axis_with_the_origin_at_the_grip() {
     // Without a wider end, flip turns over what is there, and says so.
     m.ok(
         "exec",
-        json!({"code": "add('Pole', box('Pole', (-.1, -.1, 0), (.1, .1, 4)))"}),
+        json!({"code": r#"
+me = D.meshes.new("Pole")
+v = [(x, y, z) for x in (-.1, .1) for y in (-.1, .1) for z in (0, 4)]
+me.from_pydata(v, [], [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)])
+C.scene.collection.objects.link(D.objects.new("Pole", me))
+"#}),
     );
     let up = "o = D.objects['Pole']\n[(o.matrix_world @ o.data.vertices[1].co).z]";
     for want in [0.75, -0.25, 0.75] {
