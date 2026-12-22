@@ -1,7 +1,29 @@
 # The `rig` tool
 
-Skin weights and bones of meshes that are already bound to an armature. Added by this fork; the arguments are in
+Skeletons, and the skin weights of the meshes bound to them. Added by this fork; the arguments are in
 `crates/proto/src/rig.rs`.
+
+## Making a skeleton and binding a mesh to it
+
+1. `rig action=create armature=Rig new_bones=[{"name": "Root", "head": [0, 0, 0], "tail": [0, 0, 0.2], "deform": false}, {"name": "Spine", "parent": "Root", "tail": [0, 0, 1]}, {"name": "Arm", "parent": "Spine", "head": [0.2, 0, 0.9], "tail": [0.7, 0, 0.9]}]`
+2. `rig action=bind objects=[Body] armature=Rig` weighs the mesh by its distance to the deforming bones (Blender's
+   automatic weights). `to=Spine` gives all of it to one bone instead: a helmet, a machine part, a weapon.
+3. `report`, and `limit` if the destination takes four bones per vertex. Then pose or animate it and look.
+
+`add_bones objects=[Rig] new_bones=[...]` adds bones to an armature, given itself or by a mesh bound to it.
+
+- Heads and tails are in world space, in the rest pose, wherever the armature is and whatever its scale. Parents can come
+  in any order. A bone without `head` starts at the tail of its parent, connected to it.
+- `create` puts the origin of the armature at the origin of the world: the place to stand a character on.
+- Names in use, loops and bones without length are refused, never turned into `Spine.001` or dropped.
+- New bones have no weight in the meshes already bound. `assign` gives them a region; `bind` with `replace=true` weighs
+  the whole mesh again.
+- `bind` leaves the mesh where it is, hanging from the armature. One that is already bound, or has weights for those
+  bones, needs `replace=true`, because its weights are lost. Mask groups stay.
+- A mesh that other objects use is copied first.
+- Automatic weights miss vertices whose bones are hidden by another surface, such as armour around a body. The reply
+  counts them; if they are all of the mesh, nothing changes and the error says so. Bind that piece on its own, with `to`
+  or by `transfer` from the body.
 
 ## Repairing a face that automatic weights deform
 
@@ -47,4 +69,5 @@ edges stretched most; at a sharp angle the palm side is squeezed and the back of
 - `deform` and `merge` change the bone for every mesh of the armature.
 - `merge` reports, and does not fix, constraints, drivers and modifiers that named the bone.
 - `stretch` measures the armature alone, without other modifiers or shape keys.
+- `dry_run` of `bind` with automatic weights checks the call, but cannot tell the weights.
 - `curl` changes the mesh, not the weights, and refuses a mesh with shape keys.

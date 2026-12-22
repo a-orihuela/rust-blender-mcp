@@ -1,5 +1,5 @@
-//! Arguments of the `rig` tool: skin weights and bones of meshes that are
-//! already bound to an armature.
+//! Arguments of the `rig` tool: skeletons, and the skin weights of the meshes
+//! bound to them.
 
 use serde::{Deserialize, Serialize};
 
@@ -36,6 +36,44 @@ pub enum RigAction {
     /// Bend the mesh itself in the rest pose, to close hands that have no
     /// finger bones: `bones` are the hands, `curl` says how. Weights stay.
     Curl,
+    /// Make an armature named `armature` with `new_bones`. Its origin is the
+    /// origin of the world.
+    Create,
+    /// Add `new_bones` to the armature in `objects`.
+    AddBones,
+    /// Bind the meshes in `objects` to `armature`: wholly to the bone `to`, or
+    /// else with automatic weights from the distance to every deforming bone.
+    /// They stay where they are.
+    Bind,
+}
+
+impl RigAction {
+    /// The actions that came after the first version of the tool, by name.
+    pub const SKELETON: [&str; 3] = ["create", "add_bones", "bind"];
+
+    pub fn is_skeleton(self) -> bool {
+        matches!(self, Self::Create | Self::AddBones | Self::Bind)
+    }
+}
+
+/// A bone to make. Positions are in world space, in the rest pose.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct RigBone {
+    pub name: String,
+    /// Another new bone, in any order, or one of the armature.
+    #[serde(default)]
+    pub parent: Option<String>,
+    /// Where it starts and turns. Default: the tail of its parent, connected
+    /// to it.
+    #[serde(default)]
+    pub head: Option<[f64; 3]>,
+    pub tail: [f64; 3],
+    /// False for a bone that holds no weight, such as a root or the grip of a
+    /// weapon (default true).
+    #[serde(default)]
+    pub deform: Option<bool>,
 }
 
 /// How to bend. Distances are in lengths of the hand bone from its head, so
@@ -127,18 +165,30 @@ pub struct RigArgs {
     #[serde(default)]
     pub action: RigAction,
     /// Skinned meshes, or their armature for all of its meshes: names or
-    /// globs. deform and merge always cover every mesh of the armature.
+    /// globs. deform and merge always cover every mesh of the armature. For
+    /// bind: the meshes to bind.
     #[serde(default)]
     pub objects: Vec<String>,
     /// Bone names or globs.
     #[serde(default)]
     pub bones: Vec<String>,
+    /// For create: the name of the new armature. For bind: the armature.
+    #[serde(default)]
+    pub armature: Option<String>,
+    /// For create and add_bones.
+    #[serde(default)]
+    pub new_bones: Vec<RigBone>,
+    /// For bind: do it even if a mesh is already bound or has weights, which
+    /// are lost.
+    #[serde(default)]
+    pub replace: bool,
     /// For remove: the only bones that may stay.
     #[serde(default)]
     pub keep: Vec<String>,
     /// The bone that receives: for assign and merge, the target; for remove
     /// and deform, where vertices left with no weight go (default: the
-    /// nearest deforming ancestor of the bone they lost).
+    /// nearest deforming ancestor of the bone they lost); for bind, the only
+    /// bone that moves the meshes.
     #[serde(default)]
     pub to: Option<String>,
     /// Default: every vertex.
@@ -200,6 +250,11 @@ mod tests {
         assert!(!args(json!({"action": "stretch"})).mutates());
         assert!(args(json!({"action": "merge"})).mutates());
         assert!(args(json!({"action": "curl"})).mutates());
+        for action in RigAction::SKELETON {
+            let a = args(json!({"action": action}));
+            assert!(a.mutates() && a.action.is_skeleton());
+        }
+        assert!(!RigAction::Curl.is_skeleton());
         assert!(!args(json!({"action": "merge", "dry_run": true})).mutates());
     }
 
@@ -209,6 +264,7 @@ mod tests {
         for bad in [
             json!({"select": {"bone": ["Head"]}}),
             json!({"select": {"above": {"from": "Neck", "to": "Head", "untli": 1}}}),
+            json!({"new_bones": [{"name": "A", "tail": [0, 0, 1], "parnet": "B"}]}),
             json!({"curl": {"keep_gruop": "Thumb"}}),
             json!({"curl": {"keep": {"bound": []}}}),
         ] {

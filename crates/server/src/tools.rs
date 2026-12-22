@@ -11,7 +11,7 @@ use bmcp_proto::{
     AnimateAction, AnimateArgs, AssetArgs, BakeArgs, BatchArgs, ExecArgs, FailKind, FileAction,
     FileArgs, InspectArgs, LookArgs, MaterialArgs, MeasureArgs, MeshEditArgs, MeshEditOp,
     ModifierArgs, NodesArgs, ObjectAction, ObjectArgs, Op, RenderAction, RenderArgs, Reply,
-    RigArgs, SceneArgs, SetArgs, StageArgs, UndoArgs, UvArgs,
+    RigAction, RigArgs, SceneArgs, SetArgs, StageArgs, UndoArgs, UvArgs,
 };
 use rmcp::handler::server::{router::tool::ToolRouter, tool::ToolCallContext, wrapper::Parameters};
 use rmcp::model::{
@@ -49,6 +49,8 @@ fn fit_kind(options: Option<&Map<String, Value>>) -> &'static str {
         "object action=fit"
     }
 }
+/// And its fifth.
+const SKELETON: &str = "rig action=create, add_bones or bind";
 
 /// What every tool takes on top of its own arguments.
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -273,6 +275,7 @@ impl BlenderServer {
             "rig" | "delete_pieces" => "rig",
             CLIPS | RESIZE => "clips",
             HELD => "held",
+            SKELETON => "skeleton",
             _ => "iso",
         };
         let client = self.sessions.client().await.ok()?;
@@ -1100,10 +1103,15 @@ impl BlenderServer {
     }
 
     #[tool(
-        description = "Skin weights and bones of meshes already bound to an armature: report which bones pull a region and what is wrong with the weights, stretch (how much a clip deforms a region), normalize, limit influences, assign a region to a bone with a soft edge, remove bones from a region, transfer weights from another mesh, turn deforming on or off, merge bones, or curl: bend the mesh of hands that have no finger bones into fists (weights stay). select picks vertices in the rest pose by box, index, current bones or how far they are between two bones. Every edit reports the vertices and bones it changed; dry_run only reports. To make a face rigid: remove with keep [neck, head] above the neck, then assign the head bone above its base with falloff 0.15, and prove it with stretch; select.bones [head] keeps armour at that height out of it."
+        description = "Skeletons and skin weights. create makes an armature from named bones (head, tail, parent), add_bones adds more to one, and bind ties meshes to it, with automatic weights or wholly to one bone. On meshes already bound: report which bones pull a region and what is wrong with the weights, stretch (how much a clip deforms a region), normalize, limit influences, assign a region to a bone with a soft edge, remove bones from a region, transfer weights from another mesh, turn deforming on or off, merge bones, or curl: bend the mesh of hands that have no finger bones into fists (weights stay). select picks vertices in the rest pose by box, index, current bones or how far they are between two bones. Every edit reports the vertices and bones it changed; dry_run only reports. To make a face rigid: remove with keep [neck, head] above the neck, then assign the head bone above its base with falloff 0.15, and prove it with stretch; select.bones [head] keeps armour at that height out of it."
     )]
     async fn rig(&self, Parameters(args): Parameters<RigArgs>) -> Result<CallToolResult, McpError> {
-        if let Some(old) = self.without_fork("rig").await {
+        let what = if args.action.is_skeleton() {
+            SKELETON
+        } else {
+            "rig"
+        };
+        if let Some(old) = self.without_fork(what).await {
             return Ok(old);
         }
         self.run(Op::Rig(args)).await
@@ -1132,6 +1140,13 @@ impl BlenderServer {
             )));
         }
         let added = args.steps.iter().filter_map(|s| match s.op.as_str() {
+            "rig"
+                if RigAction::SKELETON
+                    .iter()
+                    .any(|k| s.args.get("action") == Some(&json!(k))) =>
+            {
+                Some(SKELETON)
+            }
             "rig" => Some("rig"),
             "mesh_edit" if s.args.get("op") == Some(&json!("delete_pieces")) => {
                 Some("delete_pieces")

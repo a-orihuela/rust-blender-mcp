@@ -16,6 +16,8 @@ Reglas en `CLAUDE.md`; archivos del original modificados, en `FORK.md`.
 - Herramienta `rig` (pesos y huesos): receta para caras deformadas y límites en `docs/rig.md`.
 - `rig action=curl` (cierra manos sin huesos de dedos): `crates/bridge/src/ops/rig/curl.rs` y `crates/geom/src/curl.rs`. Mismo
   resultado que `hand_bend.py` de iso-editor (diferencia < 1e-7 en 3 personajes, con y sin inclinación).
+- `rig action=create|add_bones|bind` (huesos y unión de mallas): `ops/rig/skeleton.rs` y `crates/geom/src/skeleton.rs`. Los
+  pesos automáticos de Blender no fallan con error: dejan vértices sin peso si otra superficie tapa los huesos, y suman 0,98-1.
 - Tableros isométricos (`docs/iso.md`): `stage ortho/ortho_scale/elevation` (`ops/stage/ortho.rs`) y `object action=fit`
   (`ops/object/fit.rs`, equivale a escalar y centrar de `prepare_prop.py`); aritmética en `crates/geom/src/iso.rs`.
 - Personajes animados (`docs/character.md`): `object action=fit` con esqueleto (`ops/object/fit.rs`), clips
@@ -47,6 +49,7 @@ Reglas en `CLAUDE.md`; archivos del original modificados, en `FORK.md`.
 - Deshacer no restaura los píxeles en memoria de una imagen que sigue existiendo: `resize` la sustituye por una copia.
 - En los e2e, un `exec` sin `read_only` crea su propio paso de deshacer; al recrear el personaje, borrar también
   `D.armatures` o el nuevo se llama `Rig.001`.
+- Con `use_mirror_x` en el esqueleto, colocar un hueso desde Python mueve también el del lado contrario: apagarlo al editar.
 - `gh` puede apuntar al original: usar siempre `--repo a-orihuela/rust-blender-mcp`.
 - Versión propia `0.6.0+fork.N` (`FORK.md`): `bridge.sha256` sigue siendo del original, así que el fork nunca descarga su puente;
   sin la DLL junto al `.exe` se detiene y lo dice.
