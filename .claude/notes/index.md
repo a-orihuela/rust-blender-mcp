@@ -18,6 +18,11 @@ Reglas en `CLAUDE.md`; archivos del original modificados, en `FORK.md`.
   resultado que `hand_bend.py` de iso-editor (diferencia < 1e-7 en 3 personajes, con y sin inclinación).
 - Tableros isométricos (`docs/iso.md`): `stage ortho/ortho_scale/elevation` (`ops/stage/ortho.rs`) y `object action=fit`
   (`ops/object/fit.rs`, equivale a escalar y centrar de `prepare_prop.py`); aritmética en `crates/geom/src/iso.rs`.
+- Personajes animados (`docs/character.md`): `object action=fit` con esqueleto (`ops/object/fit.rs`), clips
+  (`ops/animate/clips.rs`: `clips`, `import_clips`, `rename_clips`, `rest_bones`) y `material mode=resize`
+  (`ops/material/resize.rs`). Mismo resultado que `prepare_character.py`, `merge_character.py` y `prepare_prop.py` en copias
+  de goblin, bran y chest (diferencia < 1e-6). `prepare_character.py` mide el fotograma actual, no el reposo que dice su
+  ayuda: equivale a `options.pose=current`, y con `--lock-head` mide antes de fijar la cabeza.
 - Argumento nuevo en una herramienta existente: un puente antiguo lo ignora sin avisar; añadirlo a `without_fork` y a su
   gemelo de `batch` en `crates/server/src/tools.rs`.
 - Peticiones de los proyectos: `CLAUDE.md` y `.github/ISSUE_TEMPLATE/capability-request.md`.
@@ -36,6 +41,9 @@ Reglas en `CLAUDE.md`; archivos del original modificados, en `FORK.md`.
 ## Convenciones y trampas
 - Prueba base sin cambios (`7c11615`, Windows, Blender 5.2, 2026-12-22): unitarias, clippy y 43 e2e, todo pasa.
 - `cargo test` no recompila la DLL del puente: sin el `cargo build` previo, los e2e usan la anterior.
+- Deshacer no restaura los píxeles en memoria de una imagen que sigue existiendo: `resize` la sustituye por una copia.
+- En los e2e, un `exec` sin `read_only` crea su propio paso de deshacer; al recrear el personaje, borrar también
+  `D.armatures` o el nuevo se llama `Rig.001`.
 - `gh` puede apuntar al original: usar siempre `--repo a-orihuela/rust-blender-mcp`.
 - Versión propia `0.6.0+fork.N` (`FORK.md`): `bridge.sha256` sigue siendo del original, así que el fork nunca descarga su puente;
   sin la DLL junto al `.exe` se detiene y lo dice.

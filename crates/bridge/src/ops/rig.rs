@@ -156,7 +156,7 @@ pub fn armature_of<'py>(o: &Obj<'py>) -> PyResult<Option<Obj<'py>>> {
 }
 
 /// Every mesh object bound to an armature object that uses this data.
-fn bound_meshes<'py>(py: Python<'py>, data: &Obj<'py>) -> PyResult<Vec<Obj<'py>>> {
+pub(crate) fn bound_meshes<'py>(py: Python<'py>, data: &Obj<'py>) -> PyResult<Vec<Obj<'py>>> {
     let wanted = pointer(data)?;
     let mut out = Vec::new();
     for o in bpy(py)?.path("data.objects")?.each()? {
@@ -1025,9 +1025,9 @@ fn bone_path(name: &str) -> String {
 
 /// The curve collections of an action with the datablocks that play each.
 /// Blender before slotted actions has one flat list, whose users are unknown.
-type Curves<'py> = (Obj<'py>, Option<Vec<Obj<'py>>>);
+pub(crate) type Curves<'py> = (Obj<'py>, Option<Vec<Obj<'py>>>);
 
-fn curve_sets<'py>(action: &Obj<'py>) -> PyResult<Vec<Curves<'py>>> {
+pub(crate) fn curve_sets<'py>(action: &Obj<'py>) -> PyResult<Vec<Curves<'py>>> {
     if !action.hasattr("layers")? {
         return Ok(vec![(action.g("fcurves")?, None)]);
     }
@@ -1050,7 +1050,7 @@ fn curve_sets<'py>(action: &Obj<'py>) -> PyResult<Vec<Curves<'py>>> {
 }
 
 /// Objects that play an action, as their current one or in an NLA strip.
-fn players<'py>(py: Python<'py>, action: &Obj<'py>) -> PyResult<Vec<Obj<'py>>> {
+pub(crate) fn players<'py>(py: Python<'py>, action: &Obj<'py>) -> PyResult<Vec<Obj<'py>>> {
     let wanted = pointer(action)?;
     let mut out = Vec::new();
     for o in bpy(py)?.path("data.objects")?.each()? {

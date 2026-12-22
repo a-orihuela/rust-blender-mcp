@@ -2,7 +2,10 @@
 //! centre of its base. The arithmetic is in bmcp_geom::iso.
 
 use super::*;
-use crate::ops::util::translation;
+use crate::ops::animate::clips::placing_actions;
+use crate::ops::rig::armature_of;
+use crate::ops::util::{pointer, translation};
+use crate::px::Saved;
 use bmcp_geom::iso::fit_factor;
 use std::collections::HashSet;
 
@@ -11,13 +14,13 @@ type V3 = [f64; 3];
 /// Height and width limits from the options.
 fn limits(a: &ObjectArgs) -> Result<[Option<f64>; 2], OpErr> {
     let mut out = [None; 2];
-    for (key, value) in &a.options {
+    for (key, value) in a.options.iter().filter(|(k, _)| *k != "pose") {
         let slot = match key.as_str() {
             "height" => 0,
             "width" => 1,
             other => {
                 return Err(invalid(format!(
-                    "fit has no option '{other}' (height, width)"
+                    "fit has no option '{other}' (height, width, pose)"
                 )));
             }
         };
@@ -30,6 +33,22 @@ fn limits(a: &ObjectArgs) -> Result<[Option<f64>; 2], OpErr> {
         ));
     }
     Ok(out)
+}
+
+/// Whether options.pose asks to measure a character as it stands now instead
+/// of in its rest pose.
+fn as_it_stands(a: &ObjectArgs, rigged: bool) -> Result<bool, OpErr> {
+    match a.options.get("pose") {
+        None => Ok(false),
+        Some(_) if !rigged => Err(invalid(
+            "options.pose is for characters: this model has no skeleton",
+        )),
+        Some(v) => match v.as_str() {
+            Some("rest") => Ok(false),
+            Some("current") => Ok(true),
+            _ => Err(invalid("options.pose is rest (default) or current")),
+        },
+    }
 }
 
 /// The objects and everything under them, each once, parents first, and the
@@ -62,19 +81,73 @@ fn family<'py>(objs: &[Obj<'py>]) -> Result<(Vec<Obj<'py>>, Vec<Obj<'py>>), OpEr
     Ok((tops, all))
 }
 
+/// The family with the armatures that move its meshes and the meshes those
+/// armatures move, wherever they hang, and its armatures. A character is one
+/// model whichever part of it is named.
+type Model<'py> = (Vec<Obj<'py>>, Vec<Obj<'py>>, Vec<Obj<'py>>);
+
+fn model<'py>(py: Python<'py>, objs: &[Obj<'py>]) -> Result<Model<'py>, OpErr> {
+    let mut skins = Vec::new();
+    for o in bpy(py)?.path("context.scene.objects")?.each()? {
+        if o.string("type")? == "MESH"
+            && let Some(arm) = armature_of(&o)?
+        {
+            skins.push((pointer(&o)?, o, arm));
+        }
+    }
+    let mut listed = objs.to_vec();
+    loop {
+        let (tops, all) = family(&listed)?;
+        let inside: HashSet<usize> = all.iter().map(pointer).collect::<PyResult<_>>()?;
+        let known = listed.len();
+        for (mesh_at, mesh, arm) in &skins {
+            let arm_at = pointer(arm)?;
+            match (inside.contains(mesh_at), inside.contains(&arm_at)) {
+                (true, false) => listed.push(arm.clone()),
+                (false, true) => listed.push(mesh.clone()),
+                _ => {}
+            }
+        }
+        if listed.len() == known {
+            let mut rigs = Vec::new();
+            for o in &all {
+                if o.string("type")? == "ARMATURE" {
+                    rigs.push(o.clone());
+                }
+            }
+            return Ok((tops, all, rigs));
+        }
+    }
+}
+
+/// Refuses a character that something moves as a whole. Its bones, and what
+/// hangs from it, are animated in its own space and scale with it.
+fn check_rigged(py: Python<'_>, top: &Obj<'_>) -> Result<(), OpErr> {
+    let name = top.string("name")?;
+    let clips = placing_actions(py, top)?;
+    let mut driven = false;
+    if let Some(anim) = top.opt("animation_data")? {
+        for d in anim.g("drivers")?.each()? {
+            let path = d.string("data_path")?;
+            driven |= !path.starts_with("pose.bones[");
+        }
+    }
+    if !clips.is_empty() || driven {
+        return Err(invalid(format!(
+            "'{name}' is animated as a whole ({}), which would undo the fit: parent it to an empty and fit that",
+            if clips.is_empty() {
+                "drivers".to_string()
+            } else {
+                clips.join(", ")
+            }
+        )));
+    }
+    Ok(())
+}
+
 /// Refuses what a one-off scale would leave broken.
 fn check_static(o: &Obj<'_>) -> Result<(), OpErr> {
     let name = o.string("name")?;
-    let rigged = o.string("type")? == "ARMATURE"
-        || o.g("modifiers")?
-            .each()?
-            .iter()
-            .any(|m| m.string("type").is_ok_and(|t| t == "ARMATURE"));
-    if rigged {
-        return Err(invalid(format!(
-            "'{name}' is rigged: fit is for models without bones"
-        )));
-    }
     if let Some(anim) = o.opt("animation_data")?
         && (anim.opt("action")?.is_some()
             || anim.g("drivers")?.len()? > 0
@@ -132,15 +205,51 @@ fn move_empty(py: Python<'_>, o: &Obj<'_>, to: V3) -> Result<(), OpErr> {
 }
 
 pub(super) fn run(py: Python<'_>, a: &ObjectArgs, objs: &[Obj<'_>]) -> OpResult {
-    let [height, width] = limits(a)?;
+    let limits = limits(a)?;
     object_mode(py)?;
     update(py);
-    let (tops, all) = family(objs)?;
-    for o in &all {
-        check_static(o)?;
+    let (tops, all, rigs) = model(py, objs)?;
+    let standing = as_it_stands(a, !rigs.is_empty())?;
+    if rigs.is_empty() {
+        for o in &all {
+            check_static(o)?;
+        }
+        return scale_model(py, a, limits, &tops, &all, false);
     }
+    for o in &tops {
+        check_rigged(py, o)?;
+    }
+    if standing {
+        return scale_model(py, a, limits, &tops, &all, true);
+    }
+    // The size of a character is that of its rest pose: a clip would measure
+    // one of its steps.
+    let mut pose = Saved::default();
+    let result = rigs
+        .iter()
+        .try_for_each(|r| pose.set(&r.g("data")?, "pose_position", "REST"))
+        .map_err(OpErr::from)
+        .and_then(|_| {
+            update(py);
+            scale_model(py, a, limits, &tops, &all, true)
+        });
+    pose.restore();
+    update(py);
+    result
+}
+
+/// Measures, scales and moves. A rigged model keeps its origins and data:
+/// weights and clips are relative to them.
+fn scale_model(
+    py: Python<'_>,
+    a: &ObjectArgs,
+    [height, width]: [Option<f64>; 2],
+    tops: &[Obj<'_>],
+    all: &[Obj<'_>],
+    rigged: bool,
+) -> OpResult {
     let mut solid = Vec::new();
-    for o in &all {
+    for o in all {
         if matches!(
             o.string("type")?.as_str(),
             "MESH" | "CURVE" | "SURFACE" | "FONT" | "META"
@@ -150,7 +259,7 @@ pub(super) fn run(py: Python<'_>, a: &ObjectArgs, objs: &[Obj<'_>]) -> OpResult 
         }
     }
     let (lo, hi) = extent(py, &solid)?
-        .ok_or_else(|| invalid(format!("{} has no geometry to fit", names(&tops))))?;
+        .ok_or_else(|| invalid(format!("{} has no geometry to fit", names(tops))))?;
     let size = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]];
     let k = fit_factor(size, height, width).ok_or_else(|| {
         invalid(format!(
@@ -169,7 +278,11 @@ pub(super) fn run(py: Python<'_>, a: &ObjectArgs, objs: &[Obj<'_>]) -> OpResult 
             ));
         }
     };
-    let notes = guard_shared(py, &solid, policy, "fit")?;
+    let notes = if rigged {
+        Vec::new()
+    } else {
+        guard_shared(py, &solid, policy, "fit")?
+    };
 
     let from = base(lo, hi);
     let to = a.location.unwrap_or(from);
@@ -186,28 +299,30 @@ pub(super) fn run(py: Python<'_>, a: &ObjectArgs, objs: &[Obj<'_>]) -> OpResult 
         })
         .collect();
     let change = py.import("mathutils")?.getattr("Matrix")?.call1((rows,))?;
-    for o in &tops {
+    for o in tops {
         let world = change.call_method1("__matmul__", (o.g("matrix_world")?,))?;
         o.setattr("matrix_world", world)?;
     }
     update(py);
-    origin(
-        py,
-        &ObjectArgs {
-            origin: Some(json!(to)),
-            ..Default::default()
-        },
-        &solid,
-    )?;
+    if !rigged {
+        origin(
+            py,
+            &ObjectArgs {
+                origin: Some(json!(to)),
+                ..Default::default()
+            },
+            &solid,
+        )?;
+    }
     let is_solid: HashSet<String> = solid
         .iter()
         .map(|o| o.string("name"))
         .collect::<PyResult<_>>()?;
-    let mut placed = solid.clone();
+    let mut placed = if rigged { Vec::new() } else { solid.clone() };
     // The root of an import goes to the base too. A light, a camera or an
     // attachment point keeps its place in the model: that is what it is for.
-    for o in &tops {
-        if o.string("type")? != "EMPTY" {
+    for o in tops {
+        if rigged || o.string("type")? != "EMPTY" {
             continue;
         }
         let mut carries = false;
@@ -246,17 +361,28 @@ pub(super) fn run(py: Python<'_>, a: &ObjectArgs, objs: &[Obj<'_>]) -> OpResult 
         notes,
         Ok(Reply {
             text: format!(
-                "Fitted {}: scaled by {}, now {}, origin at the centre of the base {}. The scale stays on the object; action=apply puts it into the data.",
-                names(&tops),
+                "Fitted {}: scaled by {}, now {}, {} {}. {}",
+                names(tops),
                 num(k),
                 v3(&now),
-                v3(&to)
+                if rigged {
+                    "centre of the base at"
+                } else {
+                    "origin at the centre of the base"
+                },
+                v3(&to),
+                if rigged {
+                    "Weights and clips are as they were. The scale stays on the object: do not apply it, the clips would keep their old size."
+                } else {
+                    "The scale stays on the object; action=apply puts it into the data."
+                }
             ),
             data: Some(json!({
                 "objects": tops.iter().map(|o| o.string("name")).collect::<PyResult<Vec<_>>>()?,
                 "factor": k,
                 "size": now.map(r6),
                 "origin": j3(&to),
+                "rigged": rigged,
             })),
             blobs: Vec::new(),
         }),
