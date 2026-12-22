@@ -35,6 +35,9 @@ Measured against [mcp-for-blender](https://github.com/ahujasid/mcp-for-blender) 
 
 ## Install
 
+> This is a fork (see [`FORK.md`](FORK.md)). The packages below are upstream's, without its additions. To install the fork,
+> build it: `cargo build --release --workspace --locked`, then `target/release/rust-blender-mcp install`.
+
 Rust Blender MCP works best with the latest stable Blender release.
 
 ```sh
