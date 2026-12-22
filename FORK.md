@@ -6,8 +6,10 @@ distributed under the same Apache License 2.0 (see `LICENSE`). Forked from upstr
 ## Files added
 
 - `CLAUDE.md`, `.claude/notes/index.md`, `FORK.md`: working notes of the fork.
+- `.github/ISSUE_TEMPLATE/capability-request.md`: how the projects ask for something.
 - `rig` tool (skin weights and bones): `crates/proto/src/rig.rs`, `crates/geom/src/weights.rs`,
-  `crates/bridge/src/ops/rig.rs`, `crates/server/tests/rig.rs`, `crates/server/tests/rig_damage.py`, `docs/rig.md`.
+  `crates/geom/src/curl.rs` (ported from `hand_bend.py` of iso-editor, same owner), `crates/bridge/src/ops/rig.rs`,
+  `crates/bridge/src/ops/rig/curl.rs`, `crates/server/tests/rig.rs`, `crates/server/tests/rig_damage.py`, `docs/rig.md`.
 - Short tool definitions and the `help` tool: `crates/server/src/brief.rs`, `crates/server/tests/brief.rs`.
 - Tests: `crates/server/tests/fixes.rs` (of the changes listed below), `crates/server/tests/support/mod.rs` (client
   shared by the tests of the fork).

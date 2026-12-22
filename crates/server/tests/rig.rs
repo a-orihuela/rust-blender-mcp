@@ -453,3 +453,180 @@ for v in body.data.vertices:
     assert!(text.contains("no weight yet"), "{text}");
     m.rig(json!({"action": "assign", "to": "Head", "select": face()}));
 }
+
+/// Two flat hands in a T-pose, thumbs to the front, with a body and gloves of
+/// another scale. The bone of a hand is 0.1 long; its fingers reach 2.0.
+const HANDS: &str = r#"
+import math
+for o in list(D.objects):
+    D.objects.remove(o)
+arm = D.objects.new("Rig", D.armatures.new("Rig"))
+C.scene.collection.objects.link(arm)
+C.view_layer.objects.active = arm
+bpy.ops.object.mode_set(mode="EDIT")
+for side, s in (("Left", 1), ("Right", -1)):
+    last = None
+    for name, a, b in (("Arm", 0.2, 0.5), ("Hand", 0.5, 0.6), ("HandMiddle4", 0.65, 0.7)):
+        bone = arm.data.edit_bones.new(side + name)
+        bone.head, bone.tail, bone.parent = (s * a, 0, 1), (s * b, 0, 1), last
+        last = bone
+bpy.ops.object.mode_set(mode="OBJECT")
+
+def skin(name, thick, scale):
+    verts, faces = [], []
+    for s in (1, -1):
+        base = len(verts)
+        for i in range(31):
+            for y, z in ((-1, -1), (0, -1), (1, -1), (1, 1), (0, 1), (-1, 1)):
+                verts.append((s * (0.4 + 0.01 * i) / scale, 0.05 * y / scale, (1 + thick * z) / scale))
+        faces += [(base + i * 6 + k, base + i * 6 + (k + 1) % 6, base + i * 6 + 6 + (k + 1) % 6, base + i * 6 + 6 + k)
+                  for i in range(30) for k in range(6)]
+    me = D.meshes.new(name)
+    me.from_pydata(verts, [], faces)
+    o = D.objects.new(name, me)
+    C.scene.collection.objects.link(o)
+    o.scale = (scale,) * 3
+    o.modifiers.new("Armature", "ARMATURE").object = arm
+    for v in me.vertices:
+        x = abs(v.co.x) * scale
+        bone = "Arm" if x < 0.495 else "Hand" if x < 0.655 else "HandMiddle4"
+        g = ("Left" if v.co.x > 0 else "Right") + bone
+        (o.vertex_groups.get(g) or o.vertex_groups.new(name=g)).add([v.index], 1.0, "REPLACE")
+        if v.co.y < -0.01 / scale:
+            (o.vertex_groups.get("Thumb") or o.vertex_groups.new(name="Thumb")).add([v.index], 0.9, "REPLACE")
+    o["rest"] = [c for v in me.vertices for c in v.co]
+skin("Body", 0.01, 1.0)
+skin("Gloves", 0.015, 0.01)
+C.view_layer.update()
+"#;
+
+const PLACES: &str = r#"
+from mathutils import Vector
+def places(name, rest=False):
+    o = D.objects[name]
+    co = [Vector(o["rest"][i:i + 3]) for i in range(0, len(o["rest"]), 3)] if rest else [v.co for v in o.data.vertices]
+    return [o.matrix_world @ c for c in co]
+"#;
+
+#[test]
+#[ignore = "needs Blender installed"]
+fn curl_closes_hands_without_finger_bones() {
+    let mut m = Mcp::launch();
+    m.ok("exec", json!({"code": HANDS}));
+    let curl = json!({"objects": ["Rig"], "action": "curl", "bones": ["*Hand"]});
+    let still = format!(
+        "{PLACES}\nassert all((a - b).length < 1e-6 for n in ('Body', 'Gloves') for a, b in zip(places(n), places(n, True)))"
+    );
+
+    let mut dry = curl.clone();
+    dry["dry_run"] = json!(true);
+    let (text, planned) = m.ok("rig", dry);
+    assert!(
+        text.contains("dry run") && text.contains("LeftHand: its vertices go from 0 to 2 times"),
+        "{text}"
+    );
+    m.check(&still);
+    let (_, done) = m.ok("rig", curl.clone());
+    assert_eq!(planned["meshes"], done["meshes"]);
+    let hands = done["meshes"][0]["hands"].as_array().unwrap();
+    assert_eq!(hands.len(), 2, "{done}");
+    // Nothing tears, and both hands do the same.
+    assert_eq!(hands[0]["moved"], hands[1]["moved"]);
+    assert!(hands[0]["max"].as_f64().unwrap() < 1.6, "{done}");
+    m.check(
+        &format!(
+            r#"{PLACES}
+for name in ("Body", "Gloves"):
+    old, new = places(name, True), places(name)
+    half = len(old) // 2
+    for a, b in zip(old, new):
+        assert (abs(a.x) > 0.5551) == ((a - b).length > 1e-5), (name, a, b)
+    for a, b in zip(new[:half], new[half:]):
+        assert (Vector((-a.x, a.y, a.z)) - b).length < 1e-5, (name, a, b)
+    # The last ring has turned by the whole angle: its palm side faces the wrist.
+    turn = (new[half - 6] - new[half - 1]).normalized()
+    angle = math.radians(125)
+    assert (turn - Vector((-math.sin(angle), 0, -math.cos(angle)))).length < 1e-3, turn
+    assert new[half - 1].z < 0.96
+# The gloves stay as far from the hands as they were.
+assert all(near((a - b).length, 0.005, 1e-4) for a, b in zip(places("Body"), places("Gloves")))
+assert all(len(row) <= 2 and 1.0 in row.values() for row in weights())
+"#
+        )
+        .replacen('\n', "\nimport math\n", 1),
+    );
+    m.ok("undo", json!({}));
+    m.check(&still);
+
+    // The thumb side stays, and the tilted start comes earlier on the other.
+    let mut some = curl.clone();
+    some["curl"] =
+        json!({"keep_group": "Thumb", "start_tilt": 30, "toward": [0, 1, 0], "start": 1, "end": 2});
+    let (text, _) = m.ok("rig", some);
+    assert!(text.contains("kept still"), "{text}");
+    m.check(&format!(
+        r#"{PLACES}
+first = {{}}
+for a, b in zip(places("Body", True), places("Body")):
+    if (a - b).length > 1e-6:
+        key = (a.x > 0, round(a.y, 2))
+        first[key] = min(first.get(key, 9), abs(a.x))
+assert set(first) == {{(s, y) for s in (True, False) for y in (0.0, 0.05)}}, first
+for s in (True, False):
+    assert first[s, 0.05] < 0.6 < first[s, 0.0] < 0.63, first
+"#
+    ));
+    m.ok("undo", json!({}));
+
+    // A region of one mesh that stays, and one that is all that bends.
+    let front = json!({"bounds": [[-9, -9, -9], [9, -0.01, 9]]});
+    let (_, kept) = m.ok("rig", json!({"objects": ["Body"], "action": "curl", "bones": ["LeftHand"], "curl": {"keep": front}, "dry_run": true}));
+    let (_, only) = m.ok("rig", json!({"objects": ["Body"], "action": "curl", "bones": ["LeftHand"], "select": front, "dry_run": true}));
+    let of = |d: &Value, k: &str| d["meshes"][0]["hands"][0][k].as_u64().unwrap();
+    assert_eq!(of(&kept, "kept"), of(&only, "vertices"));
+    assert_eq!(of(&kept, "moved"), 2 * of(&only, "moved"));
+
+    for (args, why) in [
+        (json!({}), "needs bones"),
+        (json!({"bones": ["LeftHand*"]}), "hangs from 'LeftHand'"),
+        (
+            json!({"bones": ["LeftHand"], "curl": {"start": 3}}),
+            "from 0 to 2",
+        ),
+        (
+            json!({"bones": ["LeftHand"], "curl": {"start": 1, "end": 0.5}}),
+            "beyond curl.start",
+        ),
+        (
+            json!({"bones": ["LeftHand"], "curl": {"direction": [1, 0, 0]}}),
+            "runs along",
+        ),
+        (
+            json!({"bones": ["LeftHand"], "curl": {"start_tilt": 20}}),
+            "need curl.toward",
+        ),
+        (
+            json!({"bones": ["LeftHand"], "curl": {"end_tilt": 20, "toward": [0, 0, 1]}}),
+            "to one side",
+        ),
+        (
+            json!({"bones": ["LeftHand"], "curl": {"keep_group": "Tumb"}}),
+            "named 'Tumb'",
+        ),
+        (json!({"action": "report", "curl": {}}), "action=curl only"),
+    ] {
+        let mut call = json!({"action": "curl"});
+        for (k, v) in args.as_object().unwrap() {
+            call[k] = v.clone();
+        }
+        m.refused(call, why);
+    }
+    m.ok(
+        "exec",
+        json!({"code": "D.objects['Body'].shape_key_add(name='Basis')"}),
+    );
+    m.refused(
+        json!({"action": "curl", "bones": ["LeftHand"]}),
+        "shape keys",
+    );
+}

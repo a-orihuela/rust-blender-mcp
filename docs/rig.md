@@ -23,10 +23,28 @@ armpits. Steps 2 and 5 alone make the face rigid; a small notch may remain where
 `deform enabled: false` on the shoulders and `remove keep: [Neck, Head]`, gives the same weights as `rigid_head`,
 `no_deform` and `drop_bone` of iso-editor's `prepare_character.py`, and like them drags high shoulder pads along.
 
+## Closing hands that have no finger bones
+
+`curl` bends the mesh of each hand around an arc in the rest pose, so every clip plays with closed hands. Distances are in
+lengths of the hand bone from its head: the same values suit both hands and any size.
+
+1. `rig action=curl bones=[*LeftHand, *RightHand] dry_run=true` says how far the vertices of each hand reach. A glob such
+   as `*Hand*` also matches fingers and is refused.
+2. The same without `dry_run` bends from 0.55 to the furthest vertex by 125 degrees towards `[0, 0, -1]`: a half-closed
+   fist, for a T-pose with the palms down. In another pose give `curl.direction`, one hand at a time if they differ.
+3. Look at it. Fingers that fold too close to the wrist or too far: move `start` and `end`. Knuckles that slant: `start_tilt`
+   and `end_tilt`, with `toward` on the side of the little finger (`[0, 1, 0]` when the thumbs point to the front).
+4. The thumb bends with the fingers unless `keep` (a region) or `keep_group` (a vertex group) leaves it still. To swing it
+   too, do it first, in a call of its own with `select` on the thumb and a smaller `angle`; then the fingers with
+   `keep_group`, because its place has changed.
+
+`curl` starts from the mesh as it is, so a second call bends more: `undo` before trying other values. The reply gives the
+edges stretched most; at a sharp angle the palm side is squeezed and the back of the hand opens.
+
 ## What to know
 
 - Only groups of deforming bones count as weights. Mask groups are never touched.
 - `deform` and `merge` change the bone for every mesh of the armature.
 - `merge` reports, and does not fix, constraints, drivers and modifiers that named the bone.
 - `stretch` measures the armature alone, without other modifiers or shape keys.
-- Open hands without finger bones are a matter of geometry, not of weights: this tool does not close them.
+- `curl` changes the mesh, not the weights, and refuses a mesh with shape keys.
