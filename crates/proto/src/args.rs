@@ -1107,6 +1107,11 @@ pub enum ObjectAction {
     Apply,
     /// Move the origin: origin = geometry, bottom, center_of_mass, cursor or [x, y, z].
     Origin,
+    /// Fit a model to a tile: scale the objects and their children together,
+    /// uniformly, to options.height and/or options.width (the wider side seen
+    /// from above; the tightest wins), with the origin at the centre of the
+    /// base. location says where that point goes (default: where it is).
+    Fit,
     /// Collections, by options.mode: move (default; created if missing), link,
     /// unlink, exclude, create/reparent (under `parent`), rename (to `name`),
     /// flags (options.hide_render, hide_viewport, hide_select, in any mode).
@@ -1190,6 +1195,7 @@ pub struct ObjectArgs {
     /// For apply, origin, convert and join on objects whose data other
     /// objects also use: edit_shared (default) edits it for all of them,
     /// make_single_user gives each object its own copy first, reject fails.
+    /// For fit: make_single_user (default) or reject.
     #[serde(default)]
     pub shared_policy: Option<String>,
     /// For custom_props: custom properties to set, e.g. {"price": 120}.
@@ -1899,6 +1905,19 @@ pub struct StageArgs {
     /// Focal length in mm (default 50).
     #[serde(default)]
     pub lens: Option<f64>,
+    /// With camera: orthographic instead of perspective, as a tile board
+    /// shows things. iso and iso_back are then a true isometric (35.26
+    /// degrees above the horizon) instead of 27.9.
+    #[serde(default)]
+    pub ortho: bool,
+    /// World units across the longer side of the image (implies ortho).
+    /// Default: what the targets need. Fix it to compare models at one size.
+    #[serde(default)]
+    pub ortho_scale: Option<f64>,
+    /// With camera: degrees above the horizon, keeping its heading (-80 to
+    /// 80), e.g. 30 for a 2:1 tile, with or without ortho.
+    #[serde(default)]
+    pub elevation: Option<f64>,
     /// Keep vertical lines strictly vertical (architectural 2-point perspective):
     /// levels the camera pitch to horizontal and shifts lens shift_y to keep
     /// the framed subject centered.

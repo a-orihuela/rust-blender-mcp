@@ -19,6 +19,7 @@ pub use uv_align::{
 pub mod camera;
 pub mod curl;
 pub mod inventory;
+pub mod iso;
 pub mod weights;
 pub use inventory::*;
 

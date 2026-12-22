@@ -1,0 +1,264 @@
+//! `object action=fit`: scales a model to its tile and puts its origin at the
+//! centre of its base. The arithmetic is in bmcp_geom::iso.
+
+use super::*;
+use crate::ops::util::translation;
+use bmcp_geom::iso::fit_factor;
+use std::collections::HashSet;
+
+type V3 = [f64; 3];
+
+/// Height and width limits from the options.
+fn limits(a: &ObjectArgs) -> Result<[Option<f64>; 2], OpErr> {
+    let mut out = [None; 2];
+    for (key, value) in &a.options {
+        let slot = match key.as_str() {
+            "height" => 0,
+            "width" => 1,
+            other => {
+                return Err(invalid(format!(
+                    "fit has no option '{other}' (height, width)"
+                )));
+            }
+        };
+        let v = value.as_f64().filter(|v| *v > 0.0);
+        out[slot] = Some(v.ok_or_else(|| invalid(format!("options.{key} must be > 0")))?);
+    }
+    if out == [None; 2] {
+        return Err(invalid(
+            "fit needs options.height, options.width or both; origin origin=bottom moves the origin without scaling",
+        ));
+    }
+    Ok(out)
+}
+
+/// The objects and everything under them, each once, parents first, and the
+/// ones among them that hang from no other.
+fn family<'py>(objs: &[Obj<'py>]) -> Result<(Vec<Obj<'py>>, Vec<Obj<'py>>), OpErr> {
+    let listed: HashSet<String> = objs
+        .iter()
+        .map(|o| o.string("name"))
+        .collect::<PyResult<_>>()?;
+    let mut tops: Vec<Obj<'py>> = Vec::new();
+    let mut seen = HashSet::new();
+    for o in objs {
+        let mut up = o.opt("parent")?;
+        let mut hangs = false;
+        while let Some(p) = up {
+            hangs |= listed.contains(&p.string("name")?);
+            up = p.opt("parent")?;
+        }
+        if !hangs && seen.insert(o.string("name")?) {
+            tops.push(o.clone());
+        }
+    }
+    let mut all = tops.clone();
+    let mut next = 0;
+    while next < all.len() {
+        let children = all[next].g("children")?.each()?;
+        all.extend(children);
+        next += 1;
+    }
+    Ok((tops, all))
+}
+
+/// Refuses what a one-off scale would leave broken.
+fn check_static(o: &Obj<'_>) -> Result<(), OpErr> {
+    let name = o.string("name")?;
+    let rigged = o.string("type")? == "ARMATURE"
+        || o.g("modifiers")?
+            .each()?
+            .iter()
+            .any(|m| m.string("type").is_ok_and(|t| t == "ARMATURE"));
+    if rigged {
+        return Err(invalid(format!(
+            "'{name}' is rigged: fit is for models without bones"
+        )));
+    }
+    if let Some(anim) = o.opt("animation_data")?
+        && (anim.opt("action")?.is_some()
+            || anim.g("drivers")?.len()? > 0
+            || anim.g("nla_tracks")?.len()? > 0)
+    {
+        return Err(invalid(format!(
+            "'{name}' is animated: its keys or drivers would undo the fit"
+        )));
+    }
+    Ok(())
+}
+
+/// World box of the evaluated vertices, or None without any. Exact, where
+/// the object's bound_box is loose once it is turned.
+fn extent(py: Python<'_>, objs: &[Obj<'_>]) -> Result<Option<(V3, V3)>, OpErr> {
+    let dg = depsgraph(py)?;
+    let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
+    for o in objs {
+        let ev = o.call_method1("evaluated_get", (&dg,))?;
+        let m = matrix(&ev)?;
+        let verts = ev.call_method0("to_mesh")?.g("vertices")?;
+        let co = foreach_get_f32(&verts, "co", verts.len()? * 3);
+        ev.call_method0("to_mesh_clear")?;
+        for p in co?.as_chunks::<3>().0 {
+            for i in 0..3 {
+                let v = (0..3).fold(m[i][3], |s, k| s + m[i][k] * f64::from(p[k]));
+                lo[i] = lo[i].min(v);
+                hi[i] = hi[i].max(v);
+            }
+        }
+    }
+    Ok((lo[0] <= hi[0]).then_some((lo, hi)))
+}
+
+fn base(lo: V3, hi: V3) -> V3 {
+    [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0, lo[2]]
+}
+
+/// Moves the origin of an object without geometry, leaving its children.
+fn move_empty(py: Python<'_>, o: &Obj<'_>, to: V3) -> Result<(), OpErr> {
+    let mut children = Vec::new();
+    for c in o.g("children")?.each()? {
+        let world = c.g("matrix_world")?.call_method0("copy")?;
+        children.push((c, world));
+    }
+    let world = o.g("matrix_world")?.call_method0("copy")?;
+    world.setattr("translation", to.to_vec())?;
+    o.setattr("matrix_world", world)?;
+    update(py);
+    for (c, world) in children {
+        c.setattr("matrix_world", world)?;
+    }
+    update(py);
+    Ok(())
+}
+
+pub(super) fn run(py: Python<'_>, a: &ObjectArgs, objs: &[Obj<'_>]) -> OpResult {
+    let [height, width] = limits(a)?;
+    object_mode(py)?;
+    update(py);
+    let (tops, all) = family(objs)?;
+    for o in &all {
+        check_static(o)?;
+    }
+    let mut solid = Vec::new();
+    for o in &all {
+        if matches!(
+            o.string("type")?.as_str(),
+            "MESH" | "CURVE" | "SURFACE" | "FONT" | "META"
+        ) && extent(py, std::slice::from_ref(o))?.is_some()
+        {
+            solid.push(o.clone());
+        }
+    }
+    let (lo, hi) = extent(py, &solid)?
+        .ok_or_else(|| invalid(format!("{} has no geometry to fit", names(&tops))))?;
+    let size = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]];
+    let k = fit_factor(size, height, width).ok_or_else(|| {
+        invalid(format!(
+            "a model of {} has no length on a side that fit has to scale",
+            v3(&size)
+        ))
+    })?;
+
+    // The origin moves inside the data, so data used elsewhere cannot be kept.
+    let policy = match (a.shared_policy.as_deref(), shared_policy(a)?) {
+        (None, _) | (_, Shared::Copy) => Shared::Copy,
+        (_, Shared::Reject) => Shared::Reject,
+        (_, Shared::Edit) => {
+            return Err(invalid(
+                "fit cannot edit shared data: it would move the other objects that use it. Use make_single_user (default) or reject",
+            ));
+        }
+    };
+    let notes = guard_shared(py, &solid, policy, "fit")?;
+
+    let from = base(lo, hi);
+    let to = a.location.unwrap_or(from);
+    let rows: Vec<Vec<f64>> = (0..4)
+        .map(|r| {
+            (0..4)
+                .map(|c| match (r, c) {
+                    (3, 3) => 1.0,
+                    (r, 3) if r < 3 => to[r] - k * from[r],
+                    (r, c) if r == c => k,
+                    _ => 0.0,
+                })
+                .collect()
+        })
+        .collect();
+    let change = py.import("mathutils")?.getattr("Matrix")?.call1((rows,))?;
+    for o in &tops {
+        let world = change.call_method1("__matmul__", (o.g("matrix_world")?,))?;
+        o.setattr("matrix_world", world)?;
+    }
+    update(py);
+    origin(
+        py,
+        &ObjectArgs {
+            origin: Some(json!(to)),
+            ..Default::default()
+        },
+        &solid,
+    )?;
+    let is_solid: HashSet<String> = solid
+        .iter()
+        .map(|o| o.string("name"))
+        .collect::<PyResult<_>>()?;
+    let mut placed = solid.clone();
+    // The root of an import goes to the base too. A light, a camera or an
+    // attachment point keeps its place in the model: that is what it is for.
+    for o in &tops {
+        if o.string("type")? != "EMPTY" {
+            continue;
+        }
+        let mut carries = false;
+        for under in family(std::slice::from_ref(o))?.1 {
+            carries |= is_solid.contains(&under.string("name")?);
+        }
+        if carries {
+            move_empty(py, o, to)?;
+            placed.push(o.clone());
+        }
+    }
+
+    // Constraints, locked or hidden objects and modifiers that depend on the
+    // origin can all spoil it: an error here takes everything back.
+    let (lo, hi) = extent(py, &solid)?.ok_or_else(|| invalid("the model lost its geometry"))?;
+    let now = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]];
+    let reach = to.iter().chain(&now).fold(0.0f64, |m, v| m.max(v.abs()));
+    let near = |p: V3, q: V3| (0..3).all(|i| (p[i] - q[i]).abs() <= reach * 1e-4);
+    if !near(now, size.map(|s| s * k)) || !near(base(lo, hi), to) {
+        return Err(invalid(format!(
+            "the model came out as {} instead of {}: a constraint or a modifier that depends on the origin or on another object changes it. Apply it first",
+            v3(&now),
+            v3(&size.map(|s| s * k))
+        )));
+    }
+    for o in &placed {
+        if !near(translation(o)?, to) {
+            return Err(invalid(format!(
+                "the origin of '{}' could not be moved: is it hidden or constrained?",
+                o.string("name")?
+            )));
+        }
+    }
+
+    with_notes(
+        notes,
+        Ok(Reply {
+            text: format!(
+                "Fitted {}: scaled by {}, now {}, origin at the centre of the base {}. The scale stays on the object; action=apply puts it into the data.",
+                names(&tops),
+                num(k),
+                v3(&now),
+                v3(&to)
+            ),
+            data: Some(json!({
+                "objects": tops.iter().map(|o| o.string("name")).collect::<PyResult<Vec<_>>>()?,
+                "factor": k,
+                "size": now.map(r6),
+                "origin": j3(&to),
+            })),
+            blobs: Vec::new(),
+        }),
+    )
+}

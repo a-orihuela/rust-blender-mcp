@@ -26,7 +26,7 @@ pub const APP_DIR: &str = "rust-blender-mcp";
 /// Features this bridge offers beyond the base protocol, announced in the
 /// handshake and the instance file so a server can tell what an older bridge
 /// lacks.
-pub const BRIDGE_CAPABILITIES: &[&str] = &["batch", "revisions", "rig"];
+pub const BRIDGE_CAPABILITIES: &[&str] = &["batch", "revisions", "rig", "iso"];
 /// Environment variable that makes the bridge also listen on TCP, e.g.
 /// `127.0.0.1:19876` (or port 0 for any free port). Unset: local socket only.
 pub const TCP_LISTEN_ENV: &str = "BMCP_TCP_LISTEN";
