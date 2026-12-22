@@ -180,6 +180,10 @@ fn first_sentence(text: &str) -> Option<String> {
                 && !text[..*i].ends_with("i.e")
                 && !text[i + 2..].starts_with("Default")
         })?;
+    // A warning that something goes away is not left for `help`.
+    if text[end..].contains("deleted") {
+        return None;
+    }
     Some(format!("{}…", &text[..end]))
 }
 
@@ -259,6 +263,7 @@ mod tests {
                 "mode": {"$ref": "#/$defs/Mode", "default": "a"},
                 "size": {"description": "Longer side in pixels. Large ones are slow. Ask first.", "type": "integer", "maximum": 9},
                 "path": {"description": "Where, e.g. C:/x.png. Overwritten.", "type": "string"},
+                "tool": {"description": "The cutter object. It is deleted afterwards.", "type": "string"},
                 "gap": {"description": "Space left. Default: none. In metres.", "type": "number"},
                 "description": {"description": "A name. And more.", "type": "string"},
                 "deep": {"type": "array", "items": {"$ref": "#/$defs/Outer"}}
@@ -287,6 +292,10 @@ mod tests {
             json!({"description": "Longer side in pixels…", "type": "integer", "maximum": 9})
         );
         assert_eq!(p["path"]["description"], "Where, e.g. C:/x.png…");
+        assert_eq!(
+            p["tool"]["description"],
+            "The cutter object. It is deleted afterwards."
+        );
         assert_eq!(p["gap"]["description"], "Space left. Default: none…");
         assert_eq!(p["description"]["type"], "string");
         assert_eq!(p["mode"], json!({"$ref": "#/$defs/Mode", "default": "a"}));
