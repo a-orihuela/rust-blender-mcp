@@ -7,7 +7,7 @@ Workflow
 4. For a presentable image, stage sets camera, lights and ground in one call; then render. render action=settings shows what a render would use and action=configure sets engine, samples, denoising, region and colour with a readback. render action=post denoises, grades and makes exposure variants of saved images without touching the scene.
 5. Before handing off or exporting, run measure action=check with the profile of the destination, fix what it reports with mesh_edit, then file action=export with the matching preset.
 
-Every changing call is one undo step and reports a diff of the scene. A failed call is rolled back and leaves nothing behind. Errors name the valid alternatives: read them instead of guessing again.
+Every changing call is one undo step and reports a diff of the scene. A failed call is rolled back and leaves nothing behind. Errors name the valid alternatives: read them instead of guessing again. Definitions are short: where a text ends in … or the name of a value does not say enough, help gives the whole tool, or only the arguments you name.
 
 batch
 - batch runs several of these calls in one round trip, as one undo step that is rolled back whole if any step fails. Use it for a known sequence of edits, not to skip looking at the result.

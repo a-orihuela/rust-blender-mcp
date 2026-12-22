@@ -16,6 +16,7 @@ use tokio::sync::Mutex;
 pub struct Config {
     pub policy: ExecPolicy,
     pub read_only: bool,
+    pub definitions: crate::brief::Definitions,
     pub blender: Option<PathBuf>,
     pub pid: Option<u32>,
     pub factory_startup: bool,

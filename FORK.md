@@ -8,6 +8,7 @@ distributed under the same Apache License 2.0 (see `LICENSE`). Forked from upstr
 - `CLAUDE.md`, `.claude/notes/index.md`, `FORK.md`: working notes of the fork.
 - `rig` tool (skin weights and bones): `crates/proto/src/rig.rs`, `crates/geom/src/weights.rs`,
   `crates/bridge/src/ops/rig.rs`, `crates/server/tests/rig.rs`, `crates/server/tests/rig_damage.py`, `docs/rig.md`.
+- Short tool definitions and the `help` tool: `crates/server/src/brief.rs`, `crates/server/tests/brief.rs`.
 - Tests: `crates/server/tests/fixes.rs` (of the changes listed below), `crates/server/tests/support/mod.rs` (client
   shared by the tests of the fork).
 
@@ -26,3 +27,6 @@ distributed under the same Apache License 2.0 (see `LICENSE`). Forked from upstr
 - `crates/bridge/src/snapshot.rs`, `crates/bridge/src/ops/exec.rs`, `crates/server/tests/e2e.rs` (its text): vertex
   groups and number of bones in the scene diff; "none detected" says what is not compared.
 - `crates/bridge/src/guard.rs`, `crates/server/src/instructions.md`: guarded scripts cannot call the export operators.
+- For the short definitions and `help`: `crates/server/src/main.rs` (`--definitions`), `crates/server/src/sessions.rs`,
+  `crates/server/src/tools.rs`, `crates/server/src/instructions.md`, `crates/server/tests/e2e.rs` (number of tools),
+  `README.md`.

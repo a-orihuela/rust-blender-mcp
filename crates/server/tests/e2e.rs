@@ -251,10 +251,11 @@ fn full_workflow() {
         "stage",
         "measure",
         "rig",
+        "help",
     ] {
         assert!(names.contains(&expected), "tool {expected} is missing");
     }
-    assert_eq!(names.len(), 22, "tools: {names:?}");
+    assert_eq!(names.len(), 23, "tools: {names:?}");
     for merged in ["docs", "mesh_get", "mesh_set", "check", "export", "import"] {
         assert!(!names.contains(&merged), "{merged} should have been merged");
     }
