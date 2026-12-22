@@ -60,7 +60,7 @@ the bridge status, connected clients, and Blender PID.
 | See | `scene` `inspect` (datablocks, the Blender API, mesh data) `look` `measure` (distances, rays, sections and mesh checks) |
 | Build | `object` `modifier` `mesh_edit` (and raw geometry) `set` |
 | Shade | `material` `nodes` `uv` `bake` `assets` (Poly Haven, Sketchfab, Poly Pizza) |
-| Rig | `rig` (skin weights and bones: report, repair, transfer, merge) |
+| Rig | `rig` (skin weights and bones: report, repair, transfer, merge; close hands without finger bones) |
 | Animate and render | `animate` `stage` `render` |
 | Files and sessions | `file` (open, save, export, import, validate) `undo` `session` |
 | Anything else | `exec` (Python, as a transaction) `batch` (many calls, one undo step) `help` (the full definition of a tool) |

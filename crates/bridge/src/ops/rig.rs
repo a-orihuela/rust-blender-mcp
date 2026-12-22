@@ -15,6 +15,8 @@ use pyo3::prelude::*;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+mod curl;
+
 type V3 = [f64; 3];
 
 const DEFAULT_INFLUENCES: usize = 4;
@@ -29,6 +31,7 @@ struct Bone {
     deform: bool,
     /// Rest position of the head in world space.
     head: V3,
+    tail: V3,
 }
 
 struct Rig<'py> {
@@ -64,6 +67,7 @@ impl<'py> Rig<'py> {
                 parent: parent.and_then(|p| at.get(p.as_str()).copied()),
                 deform: b.b("use_deform")?,
                 head: weights::transform(&world, b.g("head_local")?.extract::<V3>()?),
+                tail: weights::transform(&world, b.g("tail_local")?.extract::<V3>()?),
             });
         }
         Ok(Self {
@@ -232,6 +236,8 @@ struct Skin<'py> {
     rows: Vec<Row>,
     /// Rest positions in world space, as if bound to the armature object read.
     points: Vec<V3>,
+    /// From the mesh to where `points` are.
+    world: M34,
     /// Weighted groups that do not deform: (group, is a bone, vertices).
     inert: Vec<(String, bool, usize)>,
 }
@@ -304,6 +310,7 @@ impl<'py> Skin<'py> {
             mesh,
             rows,
             points,
+            world,
             inert: groups
                 .into_iter()
                 .zip(inert)
@@ -370,8 +377,17 @@ struct Picked {
 }
 
 fn pick(rig: &Rig<'_>, skin: &Skin<'_>, a: &RigArgs) -> Result<Picked, OpErr> {
+    pick_by(rig, skin, a.select.as_ref(), a.falloff.unwrap_or(0.0))
+}
+
+fn pick_by(
+    rig: &Rig<'_>,
+    skin: &Skin<'_>,
+    select: Option<&RigSelect>,
+    falloff: f64,
+) -> Result<Picked, OpErr> {
     let everything = RigSelect::default();
-    let s = a.select.as_ref().unwrap_or(&everything);
+    let s = select.unwrap_or(&everything);
     let bones: HashSet<u32> = rig.find(&s.bones)?.iter().map(|b| *b as u32).collect();
     let least = s.min_weight.unwrap_or(0.0);
     let bounds = s.bounds.map(|[p, q]| -> [[f64; 2]; 3] {
@@ -399,7 +415,6 @@ fn pick(rig: &Rig<'_>, skin: &Skin<'_>, a: &RigArgs) -> Result<Picked, OpErr> {
             Some((axis, r.at, r.until.unwrap_or(f64::INFINITY)))
         }
     };
-    let falloff = a.falloff.unwrap_or(0.0);
     let mut verts = Vec::new();
     for (i, (row, p)) in skin.rows.iter().zip(&skin.points).enumerate() {
         if s.unweighted && !row.is_empty()
@@ -437,8 +452,8 @@ fn check_args(a: &RigArgs) -> Result<(), OpErr> {
         "deform and merge change the bone for the whole armature: they take no select (use remove or assign for a region)",
     )?;
     need(
-        a.bones.is_empty() || matches!(act, Remove | Deform | Merge),
-        "bones is for remove, deform and merge; assign gives weight to `to`, and select.bones picks vertices by bone",
+        a.bones.is_empty() || matches!(act, Remove | Deform | Merge | Curl),
+        "bones is for remove, deform, merge and curl; assign gives weight to `to`, and select.bones picks vertices by bone",
     )?;
     need(
         a.keep.is_empty() || act == Remove,
@@ -491,6 +506,10 @@ fn check_args(a: &RigArgs) -> Result<(), OpErr> {
         "clip and samples are for stretch only",
     )?;
     need(
+        a.curl.is_none() || act == Curl,
+        "curl is for action=curl only",
+    )?;
+    need(
         a.select
             .as_ref()
             .is_none_or(|s| s.min_weight.is_none() || !s.bones.is_empty()),
@@ -512,6 +531,10 @@ fn check_args(a: &RigArgs) -> Result<(), OpErr> {
         Deform => need(
             a.enabled.is_some() && !a.bones.is_empty(),
             "deform needs bones and enabled (true or false)",
+        ),
+        Curl => need(
+            !a.bones.is_empty(),
+            "curl needs bones: the hand bones, whose vertices bend",
         ),
         Transfer => need(
             a.source.is_some(),
@@ -1727,6 +1750,7 @@ pub fn run(py: Python<'_>, a: &RigArgs) -> OpResult {
         RigAction::Stretch => stretch(py, a),
         RigAction::Deform => deform(py, a),
         RigAction::Merge => merge(py, a),
+        RigAction::Curl => curl::run(py, a),
         _ => edit(py, a),
     }
 }

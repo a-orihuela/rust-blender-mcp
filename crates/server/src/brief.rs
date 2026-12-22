@@ -99,7 +99,7 @@ const SUMMARIES: &[(&str, &str)] = &[
     ),
     (
         "rig",
-        "Skin weights and bones of meshes already bound to an armature: report, stretch (how much a clip deforms a region), normalize, limit, assign, remove, transfer, deform on or off, merge bones. select picks vertices in the rest pose; dry_run only reports. Before repairing a face that deforms, read help tool=rig.",
+        "Skin weights and bones of meshes already bound to an armature: report, stretch (how much a clip deforms a region), normalize, limit, assign, remove, transfer, deform on or off, merge bones; curl closes hands that have no finger bones by bending the mesh. select picks vertices in the rest pose; dry_run only reports. Before repairing a face that deforms, read help tool=rig.",
     ),
     (
         "scene",

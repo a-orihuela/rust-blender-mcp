@@ -14,6 +14,9 @@ Reglas en `CLAUDE.md`; archivos del original modificados, en `FORK.md`.
   `crates/server/src/tools.rs` (método `#[tool]`) y `crates/server/src/instructions.md`.
 - `crates/bridge/src/ops/mod.rs` `transaction`: deshacer, reversión ante error y resumen de cambios ya incluidos.
 - Herramienta `rig` (pesos y huesos): receta para caras deformadas y límites en `docs/rig.md`.
+- `rig action=curl` (cierra manos sin huesos de dedos): `crates/bridge/src/ops/rig/curl.rs` y `crates/geom/src/curl.rs`. Mismo
+  resultado que `hand_bend.py` de iso-editor (diferencia < 1e-7 en 3 personajes, con y sin inclinación).
+- Peticiones de los proyectos: `CLAUDE.md` y `.github/ISSUE_TEMPLATE/capability-request.md`.
 - `crates/server/tests/e2e.rs` comprueba el número exacto de herramientas.
 - Definiciones recortadas: `crates/server/src/brief.rs`. Una herramienta nueva necesita su resumen en `SUMMARIES` (sin él
   conserva su descripción entera); el resto lo da `help`. `--definitions full` las envía completas.

@@ -33,11 +33,52 @@ pub enum RigAction {
     /// Delete `bones`: their weight, children and attached objects go to `to`,
     /// their animation channels are removed.
     Merge,
+    /// Bend the mesh itself in the rest pose, to close hands that have no
+    /// finger bones: `bones` are the hands, `curl` says how. Weights stay.
+    Curl,
+}
+
+/// How to bend. Distances are in lengths of the hand bone from its head, so
+/// the same values suit both hands and any size.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct RigCurl {
+    /// Degrees from the start to the end of the bend (default 125).
+    #[serde(default)]
+    pub angle: Option<f64>,
+    /// Where the bend starts: the knuckles (default 0.55).
+    #[serde(default)]
+    pub start: Option<f64>,
+    /// Where it ends; the rest goes on straight. Default: the furthest vertex.
+    #[serde(default)]
+    pub end: Option<f64>,
+    /// World direction to bend towards: the palm. Default: [0, 0, -1], for a
+    /// T-pose with the palms down.
+    #[serde(default)]
+    pub direction: Option<[f64; 3]>,
+    /// Degrees to tilt the start, so it comes earlier on the side of `toward`.
+    #[serde(default)]
+    pub start_tilt: f64,
+    /// The same for the end.
+    #[serde(default)]
+    pub end_tilt: f64,
+    /// World direction of the side that bends earlier, usually the little
+    /// finger. Needed with a tilt.
+    #[serde(default)]
+    pub toward: Option<[f64; 3]>,
+    /// Vertices that stay still, such as the thumb.
+    #[serde(default)]
+    pub keep: Option<RigSelect>,
+    /// Vertex group that stays still where its weight is over 0.5.
+    #[serde(default)]
+    pub keep_group: Option<String>,
 }
 
 /// The part of space beyond a point on the line between two bones.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
 pub struct RigAbove {
     /// Bone whose head is 0.
     pub from: String,
@@ -59,6 +100,7 @@ pub struct RigAbove {
 /// criteria given.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
 pub struct RigSelect {
     /// World box [[min x, y, z], [max x, y, z]].
     #[serde(default)]
@@ -127,6 +169,9 @@ pub struct RigArgs {
     /// For stretch: frames to sample over the clip (default 24, max 250).
     #[serde(default)]
     pub samples: Option<usize>,
+    /// For curl.
+    #[serde(default)]
+    pub curl: Option<RigCurl>,
     /// Report what would change, without changing it.
     #[serde(default)]
     pub dry_run: bool,
@@ -154,7 +199,24 @@ mod tests {
         assert!(!args(json!({"objects": ["Body"]})).mutates());
         assert!(!args(json!({"action": "stretch"})).mutates());
         assert!(args(json!({"action": "merge"})).mutates());
+        assert!(args(json!({"action": "curl"})).mutates());
         assert!(!args(json!({"action": "merge", "dry_run": true})).mutates());
+    }
+
+    /// The server checks the names of the arguments, not what is inside them.
+    #[test]
+    fn misspelt_nested_fields_are_refused() {
+        for bad in [
+            json!({"select": {"bone": ["Head"]}}),
+            json!({"select": {"above": {"from": "Neck", "to": "Head", "untli": 1}}}),
+            json!({"curl": {"keep_gruop": "Thumb"}}),
+            json!({"curl": {"keep": {"bound": []}}}),
+        ] {
+            assert!(
+                serde_json::from_value::<RigArgs>(bad.clone()).is_err(),
+                "{bad}"
+            );
+        }
     }
 
     #[test]

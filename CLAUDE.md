@@ -27,6 +27,17 @@ when it is specific to that game.
 - `crates/bridge` — the library loaded inside Blender (PyO3); one file per tool in `src/ops/`.
 - `crates/server` — the MCP server, tool descriptions (`src/tools.rs`) and end-to-end tests (`tests/`).
 
+## Requests from the projects
+
+1. The project that finds a gap opens an issue here with `.github/ISSUE_TEMPLATE/capability-request.md`: need, real case,
+   expected result. First check `help` and `docs/`: the gap may be a tool nobody found.
+2. It is implemented here, as an action of an existing tool when one fits, with an end-to-end test that fails without it
+   and its line in `docs/`. If it replaces a script, compare both on copies of real models.
+3. It gets a version of the fork and is installed (`rust-blender-mcp install`); the issue is closed with that version.
+4. The project uses it and deletes its script. A script stays in a project only when it is specific to that game.
+
+The first one was closing hands without finger bones (`rig action=curl`), from two scripts of iso-editor.
+
 ## Workflow
 
 Branch `claude/<topic>` → tests → `/code-review` → PR (body with `## Pruebas`, `## Riesgo`, `## Cómo revertir`).
