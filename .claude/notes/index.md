@@ -1,0 +1,30 @@
+---
+updated: 2026-12-22
+merge: auto
+---
+
+# rust-blender-mcp (fork)
+
+## Propósito
+Fork de `EL4CTEO/rust-blender-mcp`: servidor MCP de Blender en Rust. Aquí se añade lo que nuestros proyectos necesitan.
+Reglas en `CLAUDE.md`; archivos del original modificados, en `FORK.md`.
+
+## Mapa
+- Añadir una herramienta: argumentos en `crates/proto/src/<x>.rs`; ganchos en `crates/proto/src/args.rs` (`Op`, `name`,
+  `mutates`, `BATCH_OPS`, `BatchStep::to_op`), `crates/bridge/src/ops/mod.rs` (`undo_label`, `run_body`),
+  `crates/server/src/tools.rs` (método `#[tool]`) y `crates/server/src/instructions.md`.
+- `crates/bridge/src/ops/mod.rs` `transaction`: deshacer, reversión ante error y resumen de cambios ya incluidos.
+- `crates/server/tests/e2e.rs` comprueba el número exacto de herramientas.
+
+## Comandos
+- verify: cargo test --workspace --locked
+- Antes del PR, lo mismo que la CI: `cargo fmt --all -- --check` y `cargo clippy --workspace --all-targets --locked -- -D warnings`
+- e2e (necesita Blender; ~1,5 min ya compilado): `cargo build --release --workspace --locked` y después
+  `cargo test --release -p rust-blender-mcp --locked -- --ignored --test-threads 4`
+
+## Convenciones y trampas
+- Prueba base sin cambios (`7c11615`, Windows, Blender 5.2, 2026-12-22): unitarias, clippy y 43 e2e, todo pasa.
+- `cargo test` no recompila la DLL del puente: sin el `cargo build` previo, los e2e usan la anterior.
+- `gh` puede apuntar al original: usar siempre `--repo a-orihuela/rust-blender-mcp`.
+- `CARGO_PKG_REPOSITORY` y `crates/server/src/bridge.sha256` apuntan al original: con la DLL junto al `.exe` no se descarga nada.
+- No cerrar procesos `blender-mcp.exe` ni `rust-blender-mcp.exe`: son de otras sesiones.
