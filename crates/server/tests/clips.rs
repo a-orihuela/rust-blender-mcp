@@ -610,3 +610,70 @@ fn undo_brings_the_big_texture_back() {
     let big = look(&mut m);
     assert!(big.contains("128, 128, 0.8"), "{big}");
 }
+
+/// A loop of 31 frames at 30 fps, as automatic riggers write them: its end is
+/// at 1.0333 s, which in single precision is not quite frame 31.
+#[test]
+#[ignore = "needs Blender installed"]
+fn an_imported_loop_keeps_its_last_frame() {
+    let dir = folder("loop");
+    let mut m = Mcp::launch();
+    let walk = path(&dir, "walk.glb");
+    m.ok("exec", json!({"code": format!("{CHARACTER}\nC.scene.render.fps = 30\nD.actions.remove(D.actions['Walking'])\nclip('Walk', 0.3, 32)")}));
+    // From frame 0, as those files do.
+    m.ok("exec", json!({"code": "for f in D.actions['Walk'].layers[0].strips[0].channelbags[0].fcurves:\n    for k in f.keyframe_points:\n        k.co.x -= 1\n    f.update()"}));
+    m.ok("file", json!({"action": "export", "path": walk}));
+
+    let import = json!({"action": "import_clips", "target": "object:Rig", "replace": true, "clips": [{"path": walk}]});
+    let out = path(&dir, "out.glb");
+    let export = json!({"action": "export", "path": out, "verify_reimport": true});
+
+    // At 24 fps the end falls between two frames: said twice.
+    m.ok(
+        "exec",
+        json!({"code": format!("{CHARACTER}\nC.scene.render.fps = 24")}),
+    );
+    let (text, _) = m.ok("animate", import.clone());
+    assert!(
+        text.contains("Warning") && text.contains("fps=30"),
+        "{text}"
+    );
+    let (text, data) = m.ok("file", export.clone());
+    assert_eq!(data["verify"]["parity"], false, "{text}");
+    assert_eq!(data["verify"]["match"]["clips"], false, "{text}");
+    assert_eq!(data["verify"]["match"]["triangles"], true, "{text}");
+    assert!(text.contains("'walk' lasts 24 frames"), "{text}");
+
+    // With the rate it names, the whole loop is there and closes.
+    m.ok("exec", json!({"code": CHARACTER}));
+    m.ok("animate", json!({"action": "range", "fps": 30}));
+    let (text, data) = m.ok("animate", import);
+    assert!(!text.contains("Warning"), "{text}");
+    assert_eq!(data["clips"][0]["frames"], json!([0.0, 31.0]), "{text}");
+    let (text, data) = m.ok("file", export);
+    assert_eq!(data["verify"]["parity"], true, "{text}");
+    assert_eq!(data["verify"]["match"]["clips"], true, "{text}");
+    let (_, listed) = m.ok(
+        "animate",
+        json!({"action": "clips", "target": "object:Rig"}),
+    );
+    assert_eq!(names(&listed), ["walk"], "the check leaves nothing");
+    m.ok(
+        "exec",
+        json!({"code": format!(r#"{EMPTY}
+bpy.ops.import_scene.gltf(filepath={out:?})
+arm = next(o for o in D.objects if o.type == "ARMATURE")
+arm.animation_data.action = D.actions["walk"]
+arm.animation_data.action_slot = D.actions["walk"].slots[0]
+def pose(f):
+    C.scene.frame_set(f)
+    return [c for b in arm.pose.bones for r in b.matrix for c in r]
+first, last, before = pose(0), pose(31), pose(28)
+end = D.actions["walk"].frame_range[1] / C.scene.render.fps
+assert abs(end - 31 / 30) < 1e-4, end
+assert max(abs(a - b) for a, b in zip(first, last)) < 1e-4
+assert max(abs(a - b) for a, b in zip(first, before)) > 1e-2
+"#)}),
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}

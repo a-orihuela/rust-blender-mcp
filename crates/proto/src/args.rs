@@ -864,8 +864,9 @@ pub struct ExportArgs {
     #[serde(default)]
     pub axis_up: Option<String>,
     /// Import the written file into a scratch collection, compare its mesh
-    /// objects, triangles and materials with what was exported, then remove
-    /// everything it brought in. The scene is left as it was.
+    /// objects, triangles, materials and (glTF) the names and lengths of its
+    /// clips with what was exported, then remove everything it brought in.
+    /// The scene is left as it was.
     #[serde(default)]
     pub verify_reimport: bool,
     /// Extra keyword arguments for the export operator, overriding the preset
@@ -1007,8 +1008,9 @@ pub struct FileArgs {
     #[serde(default)]
     pub axis_up: Option<String>,
     /// For export: import the written file into a scratch collection, compare
-    /// its mesh objects, triangles and materials with what was exported, then
-    /// remove everything it brought in. The scene is left as it was.
+    /// its mesh objects, triangles, materials and (glTF) the names and lengths
+    /// of its clips with what was exported, then remove everything it brought
+    /// in. The scene is left as it was.
     #[serde(default)]
     pub verify_reimport: bool,
     /// For import of a .blend: link datablocks instead of appending copies.
@@ -1810,7 +1812,8 @@ pub enum AnimateAction {
     /// skinned mesh), with their frames and the bones they move.
     Clips,
     /// Copy clips from other files of the same skeleton (`clips`: path and
-    /// name) onto the target; nothing else of those files stays.
+    /// name) onto the target; nothing else of those files stays. Set the
+    /// frame rate of the files first (action=range fps=30, usually).
     #[serde(rename = "import_clips")]
     ImportClips,
     /// Rename clips (`clips`: clip and name) and their NLA tracks.
