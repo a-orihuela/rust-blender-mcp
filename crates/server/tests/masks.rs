@@ -413,5 +413,8 @@ D.images.remove(img)
     m.check("assert C.scene['m'] == str([o.name for o in D.materials])\nassert C.view_layer.material_override is None");
     m.refused("look", look("Middle"), "High, Low");
     m.refused("look", json!({"shading": "weights"}), "needs group");
+    let mut viewport = look("High");
+    viewport["view"] = json!("viewport");
+    m.refused("look", viewport, "shading=weights works with");
     m.refused("look", json!({"group": "High"}), "shading=weights only");
 }

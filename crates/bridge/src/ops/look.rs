@@ -674,7 +674,7 @@ fn shoot<'py>(
         view,
         LookView::Viewport | LookView::Image | LookView::Compare
     );
-    weights::check(a)?;
+    weights::check(a, framed)?;
     if !framed && (a.labels || crop.is_some() || clip.is_some()) {
         return Err(invalid(
             "labels, crop and clip work with view=camera, angles, frames, viewpoints, cameras, pose or section",

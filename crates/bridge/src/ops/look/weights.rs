@@ -9,7 +9,13 @@ use std::collections::BTreeSet;
 /// Groups named when the one asked for does not exist.
 const MAX_NAMED: usize = 30;
 
-pub(super) fn check(a: &LookArgs) -> Result<(), OpErr> {
+/// `framed` views are drawn by this tool, so its shadings apply to them.
+pub(super) fn check(a: &LookArgs, framed: bool) -> Result<(), OpErr> {
+    if a.shading == Shading::Weights && !framed {
+        return Err(invalid(
+            "shading=weights works with view=camera, angles, frames, viewpoints, cameras, pose or section",
+        ));
+    }
     match (a.shading == Shading::Weights, &a.group) {
         (true, None) => Err(invalid(
             "shading=weights needs group: the bone or the mask to show",

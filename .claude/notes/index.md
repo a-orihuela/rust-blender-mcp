@@ -1,5 +1,6 @@
 ---
 updated: 2026-12-22
+commit: 5f45fca
 ---
 
 # rust-blender-mcp (fork)

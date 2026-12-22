@@ -700,12 +700,15 @@ fn some_of(names: &[String]) -> String {
 /// Frame rates that clips are made at, the usual ones first.
 const RATES: [f64; 10] = [30.0, 24.0, 60.0, 25.0, 50.0, 48.0, 15.0, 12.0, 20.0, 120.0];
 
+/// A key this close to a whole frame, in frames, is meant to be on it.
+const ROUNDING: f64 = 0.01;
+
 /// The first usual rate at which every key falls on a whole frame.
 fn fitting_rate(seconds: &[f64]) -> Option<f64> {
     RATES.into_iter().find(|rate| {
         seconds
             .iter()
-            .all(|t| (t * rate - (t * rate).round()).abs() < 0.01)
+            .all(|t| (t * rate - (t * rate).round()).abs() < ROUNDING)
     })
 }
 
@@ -721,7 +724,7 @@ fn settle_keys(curves: &[(Obj<'_>, Obj<'_>)]) -> Result<Vec<f64>, OpErr> {
         let mut shift = vec![0f32; n];
         for (k, by) in co.as_chunks_mut::<2>().0.iter_mut().zip(&mut shift) {
             let whole = k[0].round();
-            if (k[0] - whole).abs() < 1e-3 {
+            if f64::from((k[0] - whole).abs()) < ROUNDING {
                 *by = whole - k[0];
                 k[0] = whole;
             }

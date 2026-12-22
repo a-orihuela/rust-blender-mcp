@@ -5,6 +5,7 @@ use super::*;
 use bmcp_geom::surface::{Faces, Limits, follow};
 use bmcp_proto::RigSurface;
 use pyo3::types::{PyByteArray, PyDict};
+use std::collections::hash_map::Entry;
 
 /// Where the base colour of a material comes from: (image, UV map or None),
 /// (r, g, b), or a text saying why it cannot be read.
@@ -195,14 +196,17 @@ fn colors(skin: &Skin<'_>, faces: &Faces, used: &[usize]) -> Result<Vec<[f32; 3]
     for (f, slot) in used.iter().enumerate() {
         // As Blender does with an index beyond the slots.
         let slot = (*slot).min(slots.len().saturating_sub(1));
-        if !paints.contains_key(&slot) {
-            let mat = match slots.get(slot) {
-                Some(s) => s.g("material")?,
-                None => py.None().into_bound(py),
-            };
-            paints.insert(slot, paint(skin, &source, &mat, faces.corners.len())?);
-        }
-        out.push(match &paints[&slot] {
+        let paint = match paints.entry(slot) {
+            Entry::Occupied(known) => known.into_mut(),
+            Entry::Vacant(new) => {
+                let mat = match slots.get(slot) {
+                    Some(s) => s.g("material")?,
+                    None => py.None().into_bound(py),
+                };
+                new.insert(paint(skin, &source, &mat, faces.corners.len())?)
+            }
+        };
+        out.push(match paint {
             Paint::Flat(c) => *c,
             Paint::Image(picture, uvs) => picture.mean(&uvs[faces.range(f)]),
         });
