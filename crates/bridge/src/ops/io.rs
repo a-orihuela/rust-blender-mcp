@@ -356,12 +356,15 @@ def clips(objs, alone):
     dropped = {i.action for i in getattr(bpy.data.scenes[0], "gltf_action_filter", ()) if not i.keep}
     for o in arms:
         ad = o.animation_data
-        held = [(ad.action.name, ad.action)] if ad.action else []
+        held = []
         for t in ad.nla_tracks:
             live = [s.action for s in t.strips if s.action and not s.mute]
             if len(live) == 1:
                 # After an import the action may be called .001, not the track.
                 held.append((live[0].name if alone else t.name, live[0]))
+        if ad.action:
+            # Last, for the same reason: the importer also leaves one active.
+            held.append((ad.action.name, ad.action))
         if single:
             held += [(a.name, a) for a in bpy.data.actions]
         seen = set()

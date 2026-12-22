@@ -3,6 +3,7 @@
 use crate::error::{OpErr, invalid};
 use crate::px::{Obj, Px};
 use bmcp_proto::{LookArgs, Shading};
+use pyo3::types::PyAnyMethods;
 use std::collections::BTreeSet;
 
 /// Groups named when the one asked for does not exist.

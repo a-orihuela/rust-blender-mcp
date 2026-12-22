@@ -101,7 +101,7 @@ C.view_layer.update()
 "#;
 
 const HELPERS: &str = r#"
-import math
+import json, math
 def weights(o="Body"):
     o = D.objects[o]
     return [{o.vertex_groups[g.group].name: round(g.weight, 5) for g in v.groups if g.weight > 0} for v in o.data.vertices]
@@ -140,21 +140,20 @@ fn a_masked_thumb_stays_while_the_fingers_bend() {
     const PLACES: &str = "[tuple(v.co) for v in D.objects['Body'].data.vertices]";
     m.ok(
         "exec",
-        json!({"code": format!("C.scene['a'] = str({PLACES})")}),
+        json!({"code": format!("import json\nC.scene['a'] = json.dumps({PLACES})")}),
     );
     let (_, swung) = m.ok("rig", json!({"action": "curl", "objects": ["Body"], "bones": ["Hand"],
         "select": {"group": "Thumbs"}, "curl": {"angle": 28, "start": 0.2, "direction": [0, 1, 0]}}));
     assert_eq!(swung["meshes"][0]["hands"][0]["vertices"], 64, "{swung}");
     m.ok(
         "exec",
-        json!({"code": format!("C.scene['b'] = str({PLACES})")}),
+        json!({"code": format!("import json\nC.scene['b'] = json.dumps({PLACES})")}),
     );
     let (_, bent) = m.ok("rig", json!({"action": "curl", "objects": ["Body"], "bones": ["Hand"], "curl": {"keep_group": "Thumbs"}}));
     assert_eq!(bent["meshes"][0]["hands"][0]["kept"], 64, "{bent}");
     m.check(&format!(
         r#"
-import ast
-a, b, c = ast.literal_eval(C.scene['a']), ast.literal_eval(C.scene['b']), {PLACES}
+a, b, c = json.loads(C.scene['a']), json.loads(C.scene['b']), {PLACES}
 moved = lambda x, y: {{i for i, (p, q) in enumerate(zip(x, y)) if math.dist(p, q) > 1e-6}}
 thumb = held("Thumbs")
 assert moved(a, b) and moved(a, b) <= thumb, "only the thumb swings"
@@ -235,7 +234,7 @@ fn a_head_inside_a_collar_becomes_rigid_and_the_collar_stays() {
     m.ok("exec", json!({"code": format!("{TOOLS}\n{COLLAR}")}));
     m.ok(
         "exec",
-        json!({"code": format!("{HELPERS}\nC.scene['before'] = str(weights())")}),
+        json!({"code": format!("{HELPERS}\nC.scene['before'] = json.dumps(weights())")}),
     );
     let above = json!({"from": "Neck", "to": "Head", "at": 0.99, "direction": [0, 0, 1]});
     let stretch = json!({"action": "stretch", "objects": ["Body"], "clip": "Walk",
@@ -265,8 +264,7 @@ fn a_head_inside_a_collar_becomes_rigid_and_the_collar_stays() {
     assert!(selected(&both) > selected(&done), "{both}");
     m.check(
         r#"
-import ast
-before = ast.literal_eval(C.scene["before"])
+before = json.loads(C.scene["before"])
 for v, old, new in zip(D.objects["Body"].data.vertices, before, weights()):
     if math.hypot(v.co.x, v.co.y) > 0.165:
         assert old == new, ("the collar stays", v.index, old, new)
