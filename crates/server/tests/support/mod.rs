@@ -13,9 +13,19 @@ pub struct Mcp {
 
 impl Mcp {
     /// A server with its own headless Blender.
+    #[allow(dead_code, reason = "not every test needs Blender")]
     pub fn launch() -> Self {
+        let mut mcp = Self::serve(&[]);
+        mcp.ok("session", json!({"action": "launch", "headless": true}));
+        mcp
+    }
+
+    /// A server without Blender.
+    pub fn serve(args: &[&str]) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_rust-blender-mcp"))
             .arg("--factory-startup")
+            .args(args)
+            .env_remove("BMCP_DEFINITIONS")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
@@ -31,7 +41,6 @@ impl Mcp {
         };
         mcp.request("initialize", json!({"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "rig", "version": "0"}}));
         mcp.send(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}));
-        mcp.ok("session", json!({"action": "launch", "headless": true}));
         mcp
     }
 

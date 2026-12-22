@@ -20,7 +20,7 @@
   <img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="Apache-2.0">
 </p>
 
-- **22 typed tools** for modelling, materials, UVs, baking, rigging, animation, rendering and export, so the model rarely has to write Python. `batch` runs up to 200 of them in one round trip, all or nothing.
+- **23 typed tools** for modelling, materials, UVs, baking, rigging, animation, rendering and export, so the model rarely has to write Python. `batch` runs up to 200 of them in one round trip, all or nothing.
 - **Every change is a transaction**: one undo step, a diff of the scene in the reply, and a rollback if it fails.
 - **It renders**: any pass, several cameras or saved viewpoints into one folder, in the background with progress and cancel, and every output checked before it counts.
 - **It can see**: one image with labelled angles, the camera, the viewport, wireframe, clay, face orientation, material or UV diagnostics, a zoomed crop, a texture, or a difference between two images.
@@ -63,7 +63,7 @@ the bridge status, connected clients, and Blender PID.
 | Rig | `rig` (skin weights and bones: report, repair, transfer, merge) |
 | Animate and render | `animate` `stage` `render` |
 | Files and sessions | `file` (open, save, export, import, validate) `undo` `session` |
-| Anything else | `exec` (Python, as a transaction) `batch` (many calls, one undo step) |
+| Anything else | `exec` (Python, as a transaction) `batch` (many calls, one undo step) `help` (the full definition of a tool) |
 
 Also four prompts (`game_asset`, `product_render`, `print_ready`, `review_scene`) and three resources (`blender://scene`, `blender://file`, `blender://instances`).
 
@@ -73,6 +73,7 @@ Also four prompts (`game_asset`, `product_render`, `print_ready`, `review_scene`
 |---|---|---|
 | `--exec off\|guarded\|full` | `BMCP_EXEC` | What scripts may do (default `guarded`) |
 | `--read-only` | `BMCP_READ_ONLY` | Refuse anything that changes the scene or writes files |
+| `--definitions brief\|full` | `BMCP_DEFINITIONS` | How tools are described to the model (default `brief`; `help` returns the rest) |
 | `--blender <path>` | `BLENDER_PATH` | Blender executable to use |
 | `--pid <n>` | | Talk only to this Blender process |
 | `--factory-startup` | `BMCP_FACTORY_STARTUP` | Start the Blenders this server launches without user add-ons or startup file |

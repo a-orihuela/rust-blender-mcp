@@ -2,6 +2,7 @@
 //! shapes the reply for the model.
 
 use crate::assets::{self, AssetKind, AssetSource};
+use crate::brief::{self, Definitions, Manual};
 use crate::client::{CallError, Progress};
 use crate::jobs::RenderJobs;
 use crate::sessions::{Sessions, discover, find_blender, routed, routed_pid};
@@ -44,6 +45,7 @@ struct Routing {
 pub struct BlenderServer {
     sessions: Arc<Sessions>,
     jobs: Arc<RenderJobs>,
+    manual: Arc<Manual>,
     tool_router: ToolRouter<Self>,
 }
 
@@ -75,6 +77,15 @@ pub struct SessionArgs {
     /// For launch: pass --factory-startup to skip user addons and startup file. Default false.
     #[serde(default)]
     pub factory_startup: bool,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct HelpArgs {
+    /// Name of the tool.
+    pub tool: String,
+    /// Only these arguments of it. Default: the whole tool.
+    #[serde(default)]
+    pub args: Vec<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -181,6 +192,7 @@ fn instance_json(
 impl BlenderServer {
     pub fn new(sessions: Arc<Sessions>) -> Self {
         let mut tool_router = Self::tool_router();
+        let mut manual = Manual::default();
         let routing = serde_json::to_value(schemars::schema_for!(Routing)).unwrap_or_default();
         for route in tool_router.map.values_mut() {
             let mut schema = route.attr.input_schema.as_ref().clone();
@@ -189,10 +201,15 @@ impl BlenderServer {
             }
             route.attr.input_schema = Arc::new(schema);
             crate::schema::compact_tool(&mut route.attr);
+            manual.add(&route.attr);
+            if sessions.cfg.definitions == Definitions::Brief {
+                brief::shorten(&mut route.attr);
+            }
         }
         Self {
             sessions,
             jobs: RenderJobs::new(),
+            manual: Arc::new(manual),
             tool_router,
         }
     }
@@ -1078,6 +1095,19 @@ impl BlenderServer {
             return Ok(old);
         }
         self.run(Op::Batch(args)).await
+    }
+
+    #[tool(
+        description = "The full definition of a tool, or of some of its arguments: what each one and each of its values does. Definitions are shortened: a text that ends in … goes on here, and so do the notes on the values of an enum. Needs no Blender."
+    )]
+    async fn help(
+        &self,
+        Parameters(args): Parameters<HelpArgs>,
+    ) -> Result<CallToolResult, McpError> {
+        Ok(match self.manual.page(&args.tool, &args.args) {
+            Ok(page) => text_result(page),
+            Err(message) => error_result(message),
+        })
     }
 
     #[tool(

@@ -1,4 +1,5 @@
 mod assets;
+mod brief;
 mod client;
 mod images;
 mod jobs;
@@ -51,6 +52,9 @@ struct Opts {
         value_parser = clap::builder::FalseyValueParser::new()
     )]
     read_only: bool,
+    /// How the tools are described to the model: brief (the help tool has the rest) or full.
+    #[arg(long, env = "BMCP_DEFINITIONS", default_value = "brief", global = true)]
+    definitions: brief::Definitions,
     /// Path to the Blender executable used when launching instances.
     #[arg(
         long,
@@ -170,6 +174,7 @@ async fn main() -> anyhow::Result<()> {
     let cfg = Config {
         policy: cli.opts.exec,
         read_only: cli.opts.read_only,
+        definitions: cli.opts.definitions,
         blender: blender.clone(),
         pid: cli.opts.pid,
         factory_startup: cli.opts.factory_startup,
