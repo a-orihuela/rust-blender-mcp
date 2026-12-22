@@ -35,6 +35,7 @@ pub enum Op {
     Animate(AnimateArgs),
     Stage(StageArgs),
     Measure(MeasureArgs),
+    Rig(crate::RigArgs),
     Batch(BatchArgs),
 }
 
@@ -62,6 +63,7 @@ impl Op {
             Op::Animate(_) => "animate",
             Op::Stage(_) => "stage",
             Op::Measure(_) => "measure",
+            Op::Rig(_) => "rig",
             Op::Batch(_) => "batch",
         }
     }
@@ -72,6 +74,7 @@ impl Op {
             Op::Ping | Op::Shutdown | Op::Inspect(_) | Op::Look(_) => false,
             Op::Scene(a) => !is_list(&a.view_layer_action),
             Op::Measure(_) => false,
+            Op::Rig(a) => a.mutates(),
             Op::Material(a) => match a.action {
                 MaterialAction::List => false,
                 MaterialAction::Textures => !matches!(a.mode.as_deref(), None | Some("list")),
@@ -2108,6 +2111,7 @@ pub const BATCH_OPS: &[&str] = &[
     "scene",
     "inspect",
     "measure",
+    "rig",
     "file",
     "exec",
     "render",
@@ -2132,7 +2136,7 @@ pub const MAX_BATCH_STEPS: usize = 200;
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct BatchStep {
     /// The tool this step calls: object, set, modifier, material, mesh_edit,
-    /// nodes, uv, animate, stage, scene, inspect, measure, file, exec, or
+    /// nodes, uv, animate, stage, scene, inspect, measure, rig, file, exec, or
     /// render with action settings or configure.
     pub op: String,
     /// The arguments of that tool, exactly as it takes them on its own.
@@ -2181,6 +2185,7 @@ impl BatchStep {
             "scene" => Op::Scene(parse(a)?),
             "inspect" => Op::Inspect(parse(a)?),
             "measure" => Op::Measure(parse(a)?),
+            "rig" => Op::Rig(parse(a)?),
             "file" => Op::File(parse(a)?),
             "exec" => Op::Exec(parse(a)?),
             "render" => {

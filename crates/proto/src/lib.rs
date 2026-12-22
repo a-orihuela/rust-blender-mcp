@@ -8,12 +8,14 @@ pub mod args;
 pub mod files;
 pub mod keys;
 pub mod render;
+pub mod rig;
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
 
 pub use args::*;
+pub use rig::*;
 
 pub const PROTO_VERSION: u32 = 1;
 /// Upper bound for one frame (512 MiB): large enough for bulk mesh data.

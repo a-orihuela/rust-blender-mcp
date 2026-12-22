@@ -6,7 +6,11 @@ distributed under the same Apache License 2.0 (see `LICENSE`). Forked from upstr
 ## Files added
 
 - `CLAUDE.md`, `.claude/notes/index.md`, `FORK.md`: working notes of the fork.
+- `rig` tool (skin weights and bones): `crates/proto/src/rig.rs`, `crates/geom/src/weights.rs`,
+  `crates/bridge/src/ops/rig.rs`, `crates/server/tests/rig.rs`, `crates/server/tests/rig_damage.py`, `docs/rig.md`.
 
 ## Upstream files modified
 
-None yet.
+- For `rig`: `crates/proto/src/args.rs`, `crates/proto/src/lib.rs`, `crates/geom/src/lib.rs`,
+  `crates/bridge/src/ops/mod.rs`, `crates/server/src/tools.rs`, `crates/server/src/instructions.md`,
+  `crates/server/tests/e2e.rs` (number of tools), `README.md`.

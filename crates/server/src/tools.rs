@@ -9,8 +9,8 @@ use base64::Engine;
 use bmcp_proto::{
     AnimateArgs, AssetArgs, BakeArgs, BatchArgs, ExecArgs, FailKind, FileAction, FileArgs,
     InspectArgs, LookArgs, MaterialArgs, MeasureArgs, MeshEditArgs, ModifierArgs, NodesArgs,
-    ObjectArgs, Op, RenderAction, RenderArgs, Reply, SceneArgs, SetArgs, StageArgs, UndoArgs,
-    UvArgs,
+    ObjectArgs, Op, RenderAction, RenderArgs, Reply, RigArgs, SceneArgs, SetArgs, StageArgs,
+    UndoArgs, UvArgs,
 };
 use rmcp::handler::server::{router::tool::ToolRouter, tool::ToolCallContext, wrapper::Parameters};
 use rmcp::model::{
@@ -1017,7 +1017,14 @@ impl BlenderServer {
     }
 
     #[tool(
-        description = "Several tool calls in one round trip. Each step names a tool (object, set, modifier, material, mesh_edit, nodes, uv, animate, stage, scene, inspect, measure, file, exec, or render with action settings or configure) and its usual arguments, including its action. Every step is checked before any runs. By default the batch is atomic: one undo step, and if any step fails all of them are rolled back. dry_run only validates. expected_revision (the revision scene and file report) refuses to run if the scene changed meanwhile. Returns each step's result and the revision before and after."
+        description = "Skin weights and bones of meshes already bound to an armature: report which bones pull a region and what is wrong with the weights, stretch (how much a clip deforms a region), normalize, limit influences, assign a region to a bone with a soft edge, remove bones from a region, transfer weights from another mesh, turn deforming on or off, merge bones. select picks vertices in the rest pose by box, index, current bones or how far they are between two bones. Every edit reports the vertices and bones it changed; dry_run only reports. To make a face rigid: remove with keep [neck, head] above the neck, then assign the head bone above its base with falloff 0.15, and prove it with stretch; select.bones [head] keeps armour at that height out of it."
+    )]
+    async fn rig(&self, Parameters(args): Parameters<RigArgs>) -> Result<CallToolResult, McpError> {
+        self.run(Op::Rig(args)).await
+    }
+
+    #[tool(
+        description = "Several tool calls in one round trip. Each step names a tool (object, set, modifier, material, mesh_edit, nodes, uv, animate, stage, scene, inspect, measure, rig, file, exec, or render with action settings or configure) and its usual arguments, including its action. Every step is checked before any runs. By default the batch is atomic: one undo step, and if any step fails all of them are rolled back. dry_run only validates. expected_revision (the revision scene and file report) refuses to run if the scene changed meanwhile. Returns each step's result and the revision before and after."
     )]
     async fn batch(
         &self,

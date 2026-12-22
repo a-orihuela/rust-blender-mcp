@@ -18,6 +18,7 @@ pub use uv_align::{
 };
 pub mod camera;
 pub mod inventory;
+pub mod weights;
 pub use inventory::*;
 
 /// Raw arrays of one mesh in Blender's layout.
