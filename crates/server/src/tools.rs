@@ -36,6 +36,19 @@ const INSTRUCTIONS: &str = include_str!("instructions.md");
 /// What the fork's third version added, as its refusals name it.
 const CLIPS: &str = "the clip actions of animate";
 const RESIZE: &str = "material mode=resize";
+/// What its fourth version added.
+const HELD: &str = "object action=fit with options.length";
+
+/// What a fit asks of the bridge: an older one refuses the options of a
+/// weapon without saying that it is old.
+fn fit_kind(options: Option<&Map<String, Value>>) -> &'static str {
+    let held = |k: &&str| options.is_some_and(|o| o.contains_key(*k));
+    if ["length", "grip", "axis", "flip", "roll"].iter().any(held) {
+        HELD
+    } else {
+        "object action=fit"
+    }
+}
 
 /// What every tool takes on top of its own arguments.
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -259,6 +272,7 @@ impl BlenderServer {
         let needs = match what {
             "rig" | "delete_pieces" => "rig",
             CLIPS | RESIZE => "clips",
+            HELD => "held",
             _ => "iso",
         };
         let client = self.sessions.client().await.ok()?;
@@ -960,14 +974,14 @@ impl BlenderServer {
     }
 
     #[tool(
-        description = "Objects without a script: create primitives, lights, cameras, empties, text, curves from points or splines and collection instances; transform (yaw_only keeps objects upright); duplicate; delete; parent; join; apply transforms; move the origin; fit (scale a model to the height and width of its tile, origin at the centre of the base; rigged characters keep their clips); collections (move, create, rename, reparent, flags); select; show or hide; rename; convert to mesh; drop onto the surface below; drape onto chosen surface objects (rigidly by origin or lowest point, optionally tilted to the surface normal, or vertex by vertex); scatter seeded copies (linked by default) over surface meshes, avoiding exclude footprints, with structured placement data; set or remove custom properties; proxy (lighter viewport only). shared_policy decides what apply, origin, convert and join do to data shared with other objects. Takes names or globs. One undo step."
+        description = "Objects without a script: create primitives, lights, cameras, empties, text, curves from points or splines and collection instances; transform (yaw_only keeps objects upright); duplicate; delete; parent; join; apply transforms; move the origin; fit (scale a model to the height and width of its tile, origin at the centre of the base; rigged characters keep their clips; or a weapon to its length, upright, origin at the grip); collections (move, create, rename, reparent, flags); select; show or hide; rename; convert to mesh; drop onto the surface below; drape onto chosen surface objects (rigidly by origin or lowest point, optionally tilted to the surface normal, or vertex by vertex); scatter seeded copies (linked by default) over surface meshes, avoiding exclude footprints, with structured placement data; set or remove custom properties; proxy (lighter viewport only). shared_policy decides what apply, origin, convert and join do to data shared with other objects. Takes names or globs. One undo step."
     )]
     async fn object(
         &self,
         Parameters(args): Parameters<ObjectArgs>,
     ) -> Result<CallToolResult, McpError> {
         if args.action == ObjectAction::Fit
-            && let Some(old) = self.without_fork("object action=fit").await
+            && let Some(old) = self.without_fork(fit_kind(Some(&args.options))).await
         {
             return Ok(old);
         }
@@ -1122,7 +1136,9 @@ impl BlenderServer {
             "mesh_edit" if s.args.get("op") == Some(&json!("delete_pieces")) => {
                 Some("delete_pieces")
             }
-            "object" if s.args.get("action") == Some(&json!("fit")) => Some("object action=fit"),
+            "object" if s.args.get("action") == Some(&json!("fit")) => {
+                Some(fit_kind(s.args.get("options").and_then(Value::as_object)))
+            }
             "animate"
                 if ["clips", "import_clips", "rename_clips", "rest_bones"]
                     .iter()

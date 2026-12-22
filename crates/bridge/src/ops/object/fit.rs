@@ -1,5 +1,6 @@
 //! `object action=fit`: scales a model to its tile and puts its origin at the
-//! centre of its base. The arithmetic is in bmcp_geom::iso.
+//! centre of its base. The arithmetic is in bmcp_geom::iso. With
+//! options.length it prepares a weapon instead: see `held`.
 
 use super::*;
 use crate::ops::animate::clips::placing_actions;
@@ -8,6 +9,8 @@ use crate::ops::util::{pointer, translation};
 use crate::px::Saved;
 use bmcp_geom::iso::fit_factor;
 use std::collections::HashSet;
+
+mod held;
 
 type V3 = [f64; 3];
 
@@ -20,7 +23,7 @@ fn limits(a: &ObjectArgs) -> Result<[Option<f64>; 2], OpErr> {
             "width" => 1,
             other => {
                 return Err(invalid(format!(
-                    "fit has no option '{other}' (height, width, pose)"
+                    "fit has no option '{other}' (height, width, pose; or length, grip, axis, flip, roll)"
                 )));
             }
         };
@@ -29,7 +32,7 @@ fn limits(a: &ObjectArgs) -> Result<[Option<f64>; 2], OpErr> {
     }
     if out == [None; 2] {
         return Err(invalid(
-            "fit needs options.height, options.width or both; origin origin=bottom moves the origin without scaling",
+            "fit needs options.height, options.width or both, or options.length for a weapon; origin origin=bottom moves the origin without scaling",
         ));
     }
     Ok(out)
@@ -160,26 +163,53 @@ fn check_static(o: &Obj<'_>) -> Result<(), OpErr> {
     Ok(())
 }
 
-/// World box of the evaluated vertices, or None without any. Exact, where
-/// the object's bound_box is loose once it is turned.
-fn extent(py: Python<'_>, objs: &[Obj<'_>]) -> Result<Option<(V3, V3)>, OpErr> {
+/// The evaluated vertices in world space.
+fn points(py: Python<'_>, objs: &[Obj<'_>]) -> Result<Vec<V3>, OpErr> {
     let dg = depsgraph(py)?;
-    let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
+    let mut out = Vec::new();
     for o in objs {
         let ev = o.call_method1("evaluated_get", (&dg,))?;
         let m = matrix(&ev)?;
         let verts = ev.call_method0("to_mesh")?.g("vertices")?;
         let co = foreach_get_f32(&verts, "co", verts.len()? * 3);
         ev.call_method0("to_mesh_clear")?;
-        for p in co?.as_chunks::<3>().0 {
-            for i in 0..3 {
-                let v = (0..3).fold(m[i][3], |s, k| s + m[i][k] * f64::from(p[k]));
-                lo[i] = lo[i].min(v);
-                hi[i] = hi[i].max(v);
-            }
+        out.extend(co?.as_chunks::<3>().0.iter().map(|p| -> V3 {
+            std::array::from_fn(|i| (0..3).fold(m[i][3], |s, k| s + m[i][k] * f64::from(p[k])))
+        }));
+    }
+    Ok(out)
+}
+
+fn bounding(points: impl IntoIterator<Item = V3>) -> Option<(V3, V3)> {
+    let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
+    for p in points {
+        for i in 0..3 {
+            lo[i] = lo[i].min(p[i]);
+            hi[i] = hi[i].max(p[i]);
         }
     }
-    Ok((lo[0] <= hi[0]).then_some((lo, hi)))
+    (lo[0] <= hi[0]).then_some((lo, hi))
+}
+
+/// World box of the evaluated vertices, or None without any. Exact, where
+/// the object's bound_box is loose once it is turned.
+fn extent(py: Python<'_>, objs: &[Obj<'_>]) -> Result<Option<(V3, V3)>, OpErr> {
+    Ok(bounding(points(py, objs)?))
+}
+
+/// The objects that have geometry.
+fn with_geometry<'py>(py: Python<'py>, all: &[Obj<'py>]) -> Result<Vec<Obj<'py>>, OpErr> {
+    let mut solid = Vec::new();
+    for o in all {
+        if matches!(
+            o.string("type")?.as_str(),
+            "MESH" | "CURVE" | "SURFACE" | "FONT" | "META"
+        ) && extent(py, std::slice::from_ref(o))?.is_some()
+        {
+            solid.push(o.clone());
+        }
+    }
+    Ok(solid)
 }
 
 fn base(lo: V3, hi: V3) -> V3 {
@@ -205,6 +235,9 @@ fn move_empty(py: Python<'_>, o: &Obj<'_>, to: V3) -> Result<(), OpErr> {
 }
 
 pub(super) fn run(py: Python<'_>, a: &ObjectArgs, objs: &[Obj<'_>]) -> OpResult {
+    if held::asked(a) {
+        return held::run(py, a, objs);
+    }
     let limits = limits(a)?;
     object_mode(py)?;
     update(py);
@@ -238,8 +271,15 @@ pub(super) fn run(py: Python<'_>, a: &ObjectArgs, objs: &[Obj<'_>]) -> OpResult 
     result
 }
 
-/// Measures, scales and moves. A rigged model keeps its origins and data:
-/// weights and clips are relative to them.
+/// A turn and a uniform scale about `from`, which goes to `to`: the new
+/// origin of the model.
+struct Change {
+    linear: [[f64; 3]; 3],
+    from: V3,
+    to: V3,
+}
+
+/// Scales the model at its measured size.
 fn scale_model(
     py: Python<'_>,
     a: &ObjectArgs,
@@ -248,16 +288,7 @@ fn scale_model(
     all: &[Obj<'_>],
     rigged: bool,
 ) -> OpResult {
-    let mut solid = Vec::new();
-    for o in all {
-        if matches!(
-            o.string("type")?.as_str(),
-            "MESH" | "CURVE" | "SURFACE" | "FONT" | "META"
-        ) && extent(py, std::slice::from_ref(o))?.is_some()
-        {
-            solid.push(o.clone());
-        }
-    }
+    let solid = with_geometry(py, all)?;
     let (lo, hi) = extent(py, &solid)?
         .ok_or_else(|| invalid(format!("{} has no geometry to fit", names(tops))))?;
     let size = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]];
@@ -267,95 +298,15 @@ fn scale_model(
             v3(&size)
         ))
     })?;
-
-    // The origin moves inside the data, so data used elsewhere cannot be kept.
-    let policy = match (a.shared_policy.as_deref(), shared_policy(a)?) {
-        (None, _) | (_, Shared::Copy) => Shared::Copy,
-        (_, Shared::Reject) => Shared::Reject,
-        (_, Shared::Edit) => {
-            return Err(invalid(
-                "fit cannot edit shared data: it would move the other objects that use it. Use make_single_user (default) or reject",
-            ));
-        }
-    };
-    let notes = if rigged {
-        Vec::new()
-    } else {
-        guard_shared(py, &solid, policy, "fit")?
-    };
-
     let from = base(lo, hi);
     let to = a.location.unwrap_or(from);
-    let rows: Vec<Vec<f64>> = (0..4)
-        .map(|r| {
-            (0..4)
-                .map(|c| match (r, c) {
-                    (3, 3) => 1.0,
-                    (r, 3) if r < 3 => to[r] - k * from[r],
-                    (r, c) if r == c => k,
-                    _ => 0.0,
-                })
-                .collect()
-        })
-        .collect();
-    let change = py.import("mathutils")?.getattr("Matrix")?.call1((rows,))?;
-    for o in tops {
-        let world = change.call_method1("__matmul__", (o.g("matrix_world")?,))?;
-        o.setattr("matrix_world", world)?;
-    }
-    update(py);
-    if !rigged {
-        origin(
-            py,
-            &ObjectArgs {
-                origin: Some(json!(to)),
-                ..Default::default()
-            },
-            &solid,
-        )?;
-    }
-    let is_solid: HashSet<String> = solid
-        .iter()
-        .map(|o| o.string("name"))
-        .collect::<PyResult<_>>()?;
-    let mut placed = if rigged { Vec::new() } else { solid.clone() };
-    // The root of an import goes to the base too. A light, a camera or an
-    // attachment point keeps its place in the model: that is what it is for.
-    for o in tops {
-        if rigged || o.string("type")? != "EMPTY" {
-            continue;
-        }
-        let mut carries = false;
-        for under in family(std::slice::from_ref(o))?.1 {
-            carries |= is_solid.contains(&under.string("name")?);
-        }
-        if carries {
-            move_empty(py, o, to)?;
-            placed.push(o.clone());
-        }
-    }
-
-    // Constraints, locked or hidden objects and modifiers that depend on the
-    // origin can all spoil it: an error here takes everything back.
-    let (lo, hi) = extent(py, &solid)?.ok_or_else(|| invalid("the model lost its geometry"))?;
-    let now = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]];
-    let reach = to.iter().chain(&now).fold(0.0f64, |m, v| m.max(v.abs()));
-    let near = |p: V3, q: V3| (0..3).all(|i| (p[i] - q[i]).abs() <= reach * 1e-4);
-    if !near(now, size.map(|s| s * k)) || !near(base(lo, hi), to) {
-        return Err(invalid(format!(
-            "the model came out as {} instead of {}: a constraint or a modifier that depends on the origin or on another object changes it. Apply it first",
-            v3(&now),
-            v3(&size.map(|s| s * k))
-        )));
-    }
-    for o in &placed {
-        if !near(translation(o)?, to) {
-            return Err(invalid(format!(
-                "the origin of '{}' could not be moved: is it hidden or constrained?",
-                o.string("name")?
-            )));
-        }
-    }
+    let change = Change {
+        linear: std::array::from_fn(|r| std::array::from_fn(|c| if r == c { k } else { 0.0 })),
+        from,
+        to,
+    };
+    let want = [lo, hi].map(|p| std::array::from_fn(|i| to[i] + k * (p[i] - from[i])));
+    let (now, notes) = place_model(py, a, tops, &solid, &change, want, rigged)?;
 
     with_notes(
         notes,
@@ -387,4 +338,107 @@ fn scale_model(
             blobs: Vec::new(),
         }),
     )
+}
+
+/// Makes the change and checks that the model fills the box `want`; its size
+/// and what had to be copied. A rigged model keeps its origins and data:
+/// weights and clips are relative to them.
+fn place_model(
+    py: Python<'_>,
+    a: &ObjectArgs,
+    tops: &[Obj<'_>],
+    solid: &[Obj<'_>],
+    change: &Change,
+    want: [V3; 2],
+    rigged: bool,
+) -> Result<(V3, Vec<String>), OpErr> {
+    // The origin moves inside the data, so data used elsewhere cannot be kept.
+    let policy = match (a.shared_policy.as_deref(), shared_policy(a)?) {
+        (None, _) | (_, Shared::Copy) => Shared::Copy,
+        (_, Shared::Reject) => Shared::Reject,
+        (_, Shared::Edit) => {
+            return Err(invalid(
+                "fit cannot edit shared data: it would move the other objects that use it. Use make_single_user (default) or reject",
+            ));
+        }
+    };
+    let notes = if rigged {
+        Vec::new()
+    } else {
+        guard_shared(py, solid, policy, "fit")?
+    };
+
+    let Change { linear, from, to } = *change;
+    let rows: Vec<Vec<f64>> = (0..4)
+        .map(|r| {
+            (0..4)
+                .map(|c| match (r, c) {
+                    (3, 3) => 1.0,
+                    (3, _) => 0.0,
+                    (r, 3) => (0..3).fold(to[r], |s, i| s - linear[r][i] * from[i]),
+                    (r, c) => linear[r][c],
+                })
+                .collect()
+        })
+        .collect();
+    let change = py.import("mathutils")?.getattr("Matrix")?.call1((rows,))?;
+    for o in tops {
+        let world = change.call_method1("__matmul__", (o.g("matrix_world")?,))?;
+        o.setattr("matrix_world", world)?;
+    }
+    update(py);
+    if !rigged {
+        origin(
+            py,
+            &ObjectArgs {
+                origin: Some(json!(to)),
+                ..Default::default()
+            },
+            solid,
+        )?;
+    }
+    let is_solid: HashSet<String> = solid
+        .iter()
+        .map(|o| o.string("name"))
+        .collect::<PyResult<_>>()?;
+    let mut placed = if rigged { Vec::new() } else { solid.to_vec() };
+    // The root of an import goes to the base too. A light, a camera or an
+    // attachment point keeps its place in the model: that is what it is for.
+    for o in tops {
+        if rigged || o.string("type")? != "EMPTY" {
+            continue;
+        }
+        let mut carries = false;
+        for under in family(std::slice::from_ref(o))?.1 {
+            carries |= is_solid.contains(&under.string("name")?);
+        }
+        if carries {
+            move_empty(py, o, to)?;
+            placed.push(o.clone());
+        }
+    }
+
+    // Constraints, locked or hidden objects and modifiers that depend on the
+    // origin can all spoil it: an error here takes everything back.
+    let (lo, hi) = extent(py, solid)?.ok_or_else(|| invalid("the model lost its geometry"))?;
+    let size = |lo: V3, hi: V3| -> V3 { std::array::from_fn(|i| hi[i] - lo[i]) };
+    let now = size(lo, hi);
+    let reach = to.iter().chain(&now).fold(0.0f64, |m, v| m.max(v.abs()));
+    let near = |p: V3, q: V3| (0..3).all(|i| (p[i] - q[i]).abs() <= reach * 1e-4);
+    if !near(lo, want[0]) || !near(hi, want[1]) {
+        return Err(invalid(format!(
+            "the model came out as {} instead of {}: a constraint or a modifier that depends on the origin or on another object changes it. Apply it first",
+            v3(&now),
+            v3(&size(want[0], want[1]))
+        )));
+    }
+    for o in &placed {
+        if !near(translation(o)?, to) {
+            return Err(invalid(format!(
+                "the origin of '{}' could not be moved: is it hidden or constrained?",
+                o.string("name")?
+            )));
+        }
+    }
+    Ok((now, notes))
 }
