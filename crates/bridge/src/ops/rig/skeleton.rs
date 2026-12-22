@@ -223,12 +223,24 @@ pub(super) fn add(py: Python<'_>, a: &RigArgs) -> OpResult {
         .map(|b| (b.name.as_str(), b.tail))
         .collect();
     let order = planned(&existing, a)?;
+    let bound = bound_meshes(py, &rig.data)?;
+    let mut notes = Vec::new();
+    for o in &bound {
+        let groups = o.g("vertex_groups")?;
+        for b in &a.new_bones {
+            if b.deform.unwrap_or(true) && groups.contains(b.name.as_str())? {
+                notes.push(format!(
+                    "'{}' already has a vertex group '{}': it acts as the weight of the new bone. Run normalize, or give the bone another name if it is a mask.",
+                    o.string("name")?,
+                    b.name
+                ));
+            }
+        }
+    }
     if !a.dry_run {
         build(py, &rig.arm, a, &order)?;
     }
-    let mut notes = Vec::new();
-    if a.new_bones.iter().any(|b| b.deform.unwrap_or(true))
-        && !bound_meshes(py, &rig.data)?.is_empty()
+    if notes.is_empty() && !bound.is_empty() && a.new_bones.iter().any(|b| b.deform.unwrap_or(true))
     {
         notes.push(
             "The meshes already bound give these bones no weight yet: use assign, or bind with replace=true to weigh everything again.".into(),

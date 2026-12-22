@@ -197,6 +197,22 @@ assert C.view_layer.objects.active.name == "Holder" and [o.name for o in C.selec
     );
     m.ok("undo", json!({}));
     m.check("assert len(D.objects['Rig'].data.bones) == 3");
+
+    // A mask with the name of a new bone turns into its weight: that is told.
+    m.ok(
+        "exec",
+        json!({"code": "D.objects['Body'].vertex_groups.new(name='Thumb').add([0], 0.3, 'REPLACE')"}),
+    );
+    let (text, _) = m.ok(
+        "rig",
+        json!({"action": "add_bones", "objects": ["Rig"], "new_bones": new, "dry_run": true}),
+    );
+    assert!(
+        text.contains("'Body' already has a vertex group 'Thumb'")
+            && !text.contains("no weight yet"),
+        "{text}"
+    );
+    m.check("assert len(D.objects['Rig'].data.bones) == 3");
 }
 
 #[test]
