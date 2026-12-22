@@ -250,10 +250,11 @@ fn full_workflow() {
         "animate",
         "stage",
         "measure",
+        "rig",
     ] {
         assert!(names.contains(&expected), "tool {expected} is missing");
     }
-    assert_eq!(names.len(), 21, "tools: {names:?}");
+    assert_eq!(names.len(), 22, "tools: {names:?}");
     for merged in ["docs", "mesh_get", "mesh_set", "check", "export", "import"] {
         assert!(!names.contains(&merged), "{merged} should have been merged");
     }
@@ -1315,7 +1316,7 @@ fn batch_atomic_transactions_dry_run_and_revisions() {
     assert_eq!(launched.data["headless"], true, "{}", launched.data);
     assert_eq!(
         launched.data["capabilities"],
-        json!(["batch", "revisions"]),
+        json!(["batch", "revisions", "rig"]),
         "{}",
         launched.data
     );

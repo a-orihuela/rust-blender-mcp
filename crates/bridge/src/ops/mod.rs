@@ -29,6 +29,7 @@ pub mod object_admin;
 pub mod render;
 pub mod render_cfg;
 pub mod render_passes;
+pub mod rig;
 pub mod scatter;
 pub mod scene;
 pub mod scene_inventory;
@@ -143,6 +144,7 @@ fn undo_label(op: &Op) -> Option<&'static str> {
         Op::Render(a) if matches!(a.action, bmcp_proto::RenderAction::Configure) => "render",
         Op::Animate(a) if !matches!(a.action, AnimateAction::Get) => "animate",
         Op::Stage(_) if op.mutates() => "stage",
+        Op::Rig(_) if op.mutates() => "rig",
         Op::Scene(_) if op.mutates() => "view_layer",
         Op::File(a) if a.action == FileAction::Dedupe && op.mutates() => "dedupe",
         Op::File(a)
@@ -202,6 +204,13 @@ pub fn run_body(py: Python<'_>, job: &Job, op: &Op) -> OpResult {
         Op::Measure(a) => {
             let ov = ctx::enter(py)?;
             let result = measure::run(py, a);
+            ov.exit();
+            result
+        }
+        Op::Rig(a) if op.mutates() => rig::run(py, a),
+        Op::Rig(a) => {
+            let ov = ctx::enter(py)?;
+            let result = rig::run(py, a);
             ov.exit();
             result
         }

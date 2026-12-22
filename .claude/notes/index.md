@@ -13,6 +13,7 @@ Reglas en `CLAUDE.md`; archivos del original modificados, en `FORK.md`.
   `mutates`, `BATCH_OPS`, `BatchStep::to_op`), `crates/bridge/src/ops/mod.rs` (`undo_label`, `run_body`),
   `crates/server/src/tools.rs` (método `#[tool]`) y `crates/server/src/instructions.md`.
 - `crates/bridge/src/ops/mod.rs` `transaction`: deshacer, reversión ante error y resumen de cambios ya incluidos.
+- Herramienta `rig` (pesos y huesos): receta para caras deformadas y límites en `docs/rig.md`.
 - `crates/server/tests/e2e.rs` comprueba el número exacto de herramientas.
 
 ## Comandos
@@ -20,6 +21,8 @@ Reglas en `CLAUDE.md`; archivos del original modificados, en `FORK.md`.
 - Antes del PR, lo mismo que la CI: `cargo fmt --all -- --check` y `cargo clippy --workspace --all-targets --locked -- -D warnings`
 - e2e (necesita Blender; ~1,5 min ya compilado): `cargo build --release --workspace --locked` y después
   `cargo test --release -p rust-blender-mcp --locked -- --ignored --test-threads 4`
+- Iterar más rápido: `cargo build --workspace --locked` y `cargo test -p rust-blender-mcp --test rig --locked -- --ignored`
+  (compilación de desarrollo, ~1 min frente a más de 2)
 
 ## Convenciones y trampas
 - Prueba base sin cambios (`7c11615`, Windows, Blender 5.2, 2026-12-22): unitarias, clippy y 43 e2e, todo pasa.

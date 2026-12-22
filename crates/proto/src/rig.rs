@@ -1,0 +1,169 @@
+//! Arguments of the `rig` tool: skin weights and bones of meshes that are
+//! already bound to an armature.
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum RigAction {
+    /// Read only: vertices and weight per bone, and what is wrong (unweighted,
+    /// not normalised, too many influences, groups without a bone). With
+    /// select, which bones pull that region.
+    #[default]
+    Report,
+    /// Read only: how much a clip stretches the edges of the selection. A
+    /// region that moves as one rigid piece stays at 1.
+    Stretch,
+    /// Make the weights of each vertex add up to 1.
+    Normalize,
+    /// Keep the strongest `max_influences` bones per vertex.
+    Limit,
+    /// Give the selected vertices to bone `to`, by `weight` (1 = only that
+    /// bone), blended in over `falloff`.
+    Assign,
+    /// Take `bones` off the selected vertices, or every bone but `keep`, and
+    /// share their weight among the bones left.
+    Remove,
+    /// Copy the weights of the nearest surface of the mesh `source`.
+    Transfer,
+    /// Turn `bones` into deforming bones or not (`enabled`). Turning off
+    /// drops their weight and shares it among the bones left.
+    Deform,
+    /// Delete `bones`: their weight, children and attached objects go to `to`,
+    /// their animation channels are removed.
+    Merge,
+}
+
+/// The part of space beyond a point on the line between two bones.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct RigAbove {
+    /// Bone whose head is 0.
+    pub from: String,
+    /// Bone whose head is 1.
+    pub to: String,
+    /// Where the region starts, as a fraction of the way (default 0).
+    #[serde(default)]
+    pub at: f64,
+    /// Where it ends, as the same fraction. Default: no end.
+    #[serde(default)]
+    pub until: Option<f64>,
+    /// World direction to measure along, e.g. [0, 0, 1] for height only.
+    /// Default: the line between the bones.
+    #[serde(default)]
+    pub direction: Option<[f64; 3]>,
+}
+
+/// Which vertices to act on, in the rest pose. A vertex must match all of the
+/// criteria given.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct RigSelect {
+    /// World box [[min x, y, z], [max x, y, z]].
+    #[serde(default)]
+    pub bounds: Option<[[f64; 3]; 2]>,
+    /// Vertex indices (one mesh only).
+    #[serde(default)]
+    pub indices: Option<Vec<usize>>,
+    /// Vertices weighted to any of these bones.
+    #[serde(default)]
+    pub bones: Vec<String>,
+    /// With bones: the least weight that counts (default: any).
+    #[serde(default)]
+    pub min_weight: Option<f64>,
+    #[serde(default)]
+    pub above: Option<RigAbove>,
+    /// Only vertices without any deforming weight.
+    #[serde(default)]
+    pub unweighted: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct RigArgs {
+    #[serde(default)]
+    pub action: RigAction,
+    /// Skinned meshes, or their armature for all of its meshes: names or
+    /// globs. deform and merge always cover every mesh of the armature.
+    #[serde(default)]
+    pub objects: Vec<String>,
+    /// Bone names or globs.
+    #[serde(default)]
+    pub bones: Vec<String>,
+    /// For remove: the only bones that may stay.
+    #[serde(default)]
+    pub keep: Vec<String>,
+    /// The bone that receives: for assign and merge, the target; for remove
+    /// and deform, where vertices left with no weight go (default: the
+    /// nearest deforming ancestor of the bone they lost).
+    #[serde(default)]
+    pub to: Option<String>,
+    /// Default: every vertex.
+    #[serde(default)]
+    pub select: Option<RigSelect>,
+    /// For assign: 0-1 (default 1).
+    #[serde(default)]
+    pub weight: Option<f64>,
+    /// For assign with select.above: width of the blend, as the same fraction.
+    #[serde(default)]
+    pub falloff: Option<f64>,
+    /// For limit and report (default 4).
+    #[serde(default)]
+    pub max_influences: Option<usize>,
+    /// For limit: also drop weights below this.
+    #[serde(default)]
+    pub threshold: Option<f64>,
+    /// For transfer: the mesh to copy from, in the same place and with the
+    /// same bone names.
+    #[serde(default)]
+    pub source: Option<String>,
+    /// For deform: true or false.
+    #[serde(default)]
+    pub enabled: Option<bool>,
+    /// For stretch: the action to play (default: the current one).
+    #[serde(default)]
+    pub clip: Option<String>,
+    /// For stretch: frames to sample over the clip (default 24, max 250).
+    #[serde(default)]
+    pub samples: Option<usize>,
+    /// Report what would change, without changing it.
+    #[serde(default)]
+    pub dry_run: bool,
+}
+
+impl RigArgs {
+    /// True when the call changes the scene.
+    pub fn mutates(&self) -> bool {
+        !self.dry_run && !matches!(self.action, RigAction::Report | RigAction::Stretch)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::BatchStep;
+    use serde_json::json;
+
+    fn args(v: serde_json::Value) -> RigArgs {
+        serde_json::from_value(v).unwrap()
+    }
+
+    #[test]
+    fn only_edits_mutate() {
+        assert!(!args(json!({"objects": ["Body"]})).mutates());
+        assert!(!args(json!({"action": "stretch"})).mutates());
+        assert!(args(json!({"action": "merge"})).mutates());
+        assert!(!args(json!({"action": "merge", "dry_run": true})).mutates());
+    }
+
+    #[test]
+    fn runs_as_a_batch_step() {
+        let step: BatchStep =
+            serde_json::from_value(json!({"op": "rig", "args": {"action": "normalize"}})).unwrap();
+        assert!(
+            step.to_op()
+                .is_ok_and(|op| op.name() == "rig" && op.mutates())
+        );
+    }
+}

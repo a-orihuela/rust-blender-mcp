@@ -8,12 +8,14 @@ pub mod args;
 pub mod files;
 pub mod keys;
 pub mod render;
+pub mod rig;
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
 
 pub use args::*;
+pub use rig::*;
 
 pub const PROTO_VERSION: u32 = 1;
 /// Upper bound for one frame (512 MiB): large enough for bulk mesh data.
@@ -24,7 +26,7 @@ pub const APP_DIR: &str = "rust-blender-mcp";
 /// Features this bridge offers beyond the base protocol, announced in the
 /// handshake and the instance file so a server can tell what an older bridge
 /// lacks.
-pub const BRIDGE_CAPABILITIES: &[&str] = &["batch", "revisions"];
+pub const BRIDGE_CAPABILITIES: &[&str] = &["batch", "revisions", "rig"];
 /// Environment variable that makes the bridge also listen on TCP, e.g.
 /// `127.0.0.1:19876` (or port 0 for any free port). Unset: local socket only.
 pub const TCP_LISTEN_ENV: &str = "BMCP_TCP_LISTEN";
