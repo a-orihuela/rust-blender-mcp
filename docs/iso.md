@@ -11,8 +11,9 @@ board will.
   root is enough.
 - The scale is uniform. `height` is Z, `width` the wider side seen from above; with both, the tightest wins. A smaller
   model grows.
-- Every origin goes to the centre of the base, at the lowest point. Without `location` the base stays where it is; use
-  `[0, 0, 0]` before exporting.
+- The origin of every mesh, and of a root empty that carries them, goes to the centre of the base, at the lowest point.
+  Lights, cameras and attachment points keep their place in the model. Without `location` the base stays where it is;
+  use `[0, 0, 0]` before exporting.
 - Sizes are those of the vertices with modifiers applied, exact for turned objects too.
 - The scale stays on the object (on its root). `object action=apply` puts it into the data; do it after `fit`, naming the
   meshes, if the destination needs scale 1. Modifiers measured in metres, such as a bevel, change when it is applied.

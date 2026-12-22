@@ -252,6 +252,31 @@ other.location = (-9, 0, 0)
         close(data["factor"].as_f64().unwrap(), 0.5) && data["origin"] == json!([1.0, 0.0, 0.0]),
         "{text}"
     );
+
+    // Lights, cameras and attachment points keep their place in the model,
+    // beside the mesh or under it.
+    m.ok(
+        "exec",
+        json!({"code": r#"
+bpy.ops.mesh.primitive_cube_add(size=1, location=(4, 0, 0.5))
+C.object.name = "Post"
+for name, data, up in (("Bulb", D.lights.new("Bulb", "POINT"), None), ("Hook", None, None), ("Socket", None, "Post")):
+    o = D.objects.new(name, data)
+    C.scene.collection.objects.link(o)
+    o.location = (0, 0, 2.5) if up else (4, 0, 3)
+    o.parent = D.objects[up] if up else None
+"#}),
+    );
+    m.ok(
+        "object",
+        json!({"action": "fit", "objects": ["Post", "Bulb", "Hook"], "options": {"height": 0.5}, "location": [1, 0, 0]}),
+    );
+    let kept = numbers(
+        &mut m,
+        r#"[c for n in ("Post", "Bulb", "Hook", "Socket") for c in D.objects[n].matrix_world.translation]"#,
+    );
+    let want = [1.0, 0.0, 0.0, 1.0, 0.0, 1.5, 1.0, 0.0, 1.5, 1.0, 0.0, 1.5];
+    assert!(kept.iter().zip(want).all(|(a, b)| close(*a, b)), "{kept:?}");
 }
 
 #[test]
@@ -276,6 +301,10 @@ D.objects["Moving"].copy().name = "Lever"
 C.scene.collection.objects.link(D.objects["Lever"])
 cube("Machine")
 D.objects["Lever"].parent = D.objects["Machine"]
+cube("Strips").keyframe_insert("location", frame=1)
+strips = D.objects["Strips"].animation_data
+strips.nla_tracks.new().strips.new("Walk", 1, strips.action)
+strips.action = None
 cube("Pinned").constraints.new("LIMIT_SCALE").use_min_x = True
 D.objects["Pinned"].constraints[0].min_x = 1
 bpy.ops.mesh.primitive_plane_add()
@@ -293,6 +322,7 @@ C.scene.collection.objects.link(D.objects.new("Nothing", None))
         ("Body", &half, "make_single_user", "rigged"),
         ("Moving", &half, "make_single_user", "animated"),
         ("Machine", &half, "make_single_user", "animated"),
+        ("Strips", &half, "make_single_user", "animated"),
         ("Pinned", &half, "make_single_user", "constraint"),
         ("Flat", &half, "make_single_user", "no length"),
         ("Nothing", &half, "make_single_user", "no geometry"),

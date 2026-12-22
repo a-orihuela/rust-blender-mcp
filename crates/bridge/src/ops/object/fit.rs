@@ -76,7 +76,9 @@ fn check_static(o: &Obj<'_>) -> Result<(), OpErr> {
         )));
     }
     if let Some(anim) = o.opt("animation_data")?
-        && (anim.opt("action")?.is_some() || anim.g("drivers")?.len()? > 0)
+        && (anim.opt("action")?.is_some()
+            || anim.g("drivers")?.len()? > 0
+            || anim.g("nla_tracks")?.len()? > 0)
     {
         return Err(invalid(format!(
             "'{name}' is animated: its keys or drivers would undo the fit"
@@ -202,8 +204,17 @@ pub(super) fn run(py: Python<'_>, a: &ObjectArgs, objs: &[Obj<'_>]) -> OpResult 
         .map(|o| o.string("name"))
         .collect::<PyResult<_>>()?;
     let mut placed = solid.clone();
+    // The root of an import goes to the base too. A light, a camera or an
+    // attachment point keeps its place in the model: that is what it is for.
     for o in &tops {
-        if !is_solid.contains(&o.string("name")?) {
+        if o.string("type")? != "EMPTY" {
+            continue;
+        }
+        let mut carries = false;
+        for under in family(std::slice::from_ref(o))?.1 {
+            carries |= is_solid.contains(&under.string("name")?);
+        }
+        if carries {
             move_empty(py, o, to)?;
             placed.push(o.clone());
         }
