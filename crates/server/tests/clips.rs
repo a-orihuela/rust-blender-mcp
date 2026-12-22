@@ -612,7 +612,7 @@ fn undo_brings_the_big_texture_back() {
 }
 
 /// A loop of 31 frames at 30 fps, as automatic riggers write them: its end is
-/// at 1.0333 s, which in single precision is not quite frame 31.
+/// at 1.033333 s, a little before frame 31.
 #[test]
 #[ignore = "needs Blender installed"]
 fn an_imported_loop_keeps_its_last_frame() {
@@ -623,6 +623,17 @@ fn an_imported_loop_keeps_its_last_frame() {
     // From frame 0, as those files do.
     m.ok("exec", json!({"code": "for f in D.actions['Walk'].layers[0].strips[0].channelbags[0].fcurves:\n    for k in f.keyframe_points:\n        k.co.x -= 1\n    f.update()"}));
     m.ok("file", json!({"action": "export", "path": walk}));
+    // Blender writes the exact time; the riggers add up steps and fall short.
+    let (exact, short) = ((31.0f32 / 30.0).to_le_bytes(), 1.033_332_9f32.to_le_bytes());
+    let mut glb = std::fs::read(&walk).unwrap();
+    let ends: Vec<usize> = (0..glb.len() - 3)
+        .filter(|i| glb[*i..*i + 4] == exact)
+        .collect();
+    assert!(!ends.is_empty(), "the end of the clip is in the file");
+    for i in ends {
+        glb[i..i + 4].copy_from_slice(&short);
+    }
+    std::fs::write(&walk, glb).unwrap();
 
     let import = json!({"action": "import_clips", "target": "object:Rig", "replace": true, "clips": [{"path": walk}]});
     let out = path(&dir, "out.glb");

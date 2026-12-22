@@ -7,7 +7,8 @@ distributed under the same Apache License 2.0 (see `LICENSE`). Forked from upstr
 
 `<upstream version>+fork.<n>`, in `Cargo.toml` only: `0.6.0+fork.1` is upstream's 0.6.0 with the first set of changes,
 `fork.2` adds the isometric camera and `fit`, `fork.3` what an animated character needs, `fork.4` weapons in `fit`,
-`fork.5` making bones and binding meshes. Raise `n` for each version that is installed, and start again at 1 after
+`fork.5` making bones and binding meshes, `fork.6` masks, selections that follow a surface, `look shading=weights` and
+clips that keep their last frame and are checked on export. Raise `n` for each version that is installed, and start again at 1 after
 merging an upstream release.
 
 A build of the fork uses the bridge library next to its executable. Without one it stops: `bridge.sha256` has upstream's
@@ -25,6 +26,9 @@ To publish one: merge, `cargo build --release --workspace --locked`, close every
   `crates/bridge/src/ops/rig/curl.rs`, `crates/server/tests/rig.rs`, `crates/server/tests/rig_damage.py`, `docs/rig.md`.
 - Skeletons (`rig action=create`, `add_bones`, `bind`): `crates/geom/src/skeleton.rs`,
   `crates/bridge/src/ops/rig/skeleton.rs`, `crates/server/tests/skeleton.rs`.
+- Masks, surfaces and the weights view (`rig action=mask`, `remove_mask`, `select.group`, `select.surface`,
+  `look shading=weights`): `crates/geom/src/surface.rs`, `crates/bridge/src/ops/rig/masks.rs`,
+  `crates/bridge/src/ops/rig/surface.rs`, `crates/bridge/src/ops/look/weights.rs`, `crates/server/tests/masks.rs`.
 - Tile boards (`stage ortho`, `object action=fit`): `crates/geom/src/iso.rs`, `crates/bridge/src/ops/stage/ortho.rs`,
   `crates/bridge/src/ops/object/fit.rs`, `crates/server/tests/iso.rs`, `docs/iso.md`.
 - Animated characters (`object action=fit` on a rig, the clip actions of `animate`, `material mode=resize`):
@@ -46,7 +50,7 @@ To publish one: merge, `cargo build --release --workspace --locked`, close every
 - `crates/server/src/sessions.rs`: launching ignores the instance file that a killed Blender left under a reused pid.
 - `crates/server/src/tools.rs`: `mesh_edit op=delete_pieces` is refused, by name, when the bridge is upstream's.
 - `crates/bridge/src/ops/io.rs`: `verify_reimport` ignores the bone shapes of the glTF importer; exporting a rigged mesh
-  without its armature warns.
+  without its armature warns; `verify_reimport` compares the names and lengths of glTF clips.
 - `crates/bridge/src/ops/measure.rs`: `islands` says how many pieces are left once coincident vertices are joined.
 - `crates/bridge/src/snapshot.rs`, `crates/bridge/src/ops/exec.rs`, `crates/server/tests/e2e.rs` (its text): vertex
   groups and number of bones in the scene diff; "none detected" says what is not compared.
@@ -61,6 +65,9 @@ To publish one: merge, `cargo build --release --workspace --locked`, close every
 - For weapons: `crates/proto/src/args.rs`, `crates/proto/src/lib.rs` (the `held` capability), `crates/geom/src/lib.rs`,
   `crates/server/src/tools.rs`, `crates/server/src/instructions.md`, `crates/server/tests/e2e.rs` (capabilities),
   `README.md`.
+- For masks, surfaces and the weights view: `crates/proto/src/args.rs`, `crates/proto/src/lib.rs` (the `masks`
+  capability), `crates/geom/src/lib.rs`, `crates/bridge/src/ops/look.rs`, `crates/server/src/tools.rs`,
+  `crates/server/src/instructions.md`, `crates/server/tests/e2e.rs` (capabilities), `README.md`.
 - Version and address of the fork: `Cargo.toml`, `Cargo.lock`, `npm/pin-bridge.mjs`,
   `crates/server/extension/blender_manifest.toml`, `README.md`.
 - `crates/server/src/sessions.rs`: a test that the fork never accepts upstream's bridge.

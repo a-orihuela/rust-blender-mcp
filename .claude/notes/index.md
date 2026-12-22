@@ -18,6 +18,11 @@ Reglas en `CLAUDE.md`; archivos del original modificados, en `FORK.md`.
   resultado que `hand_bend.py` de iso-editor (diferencia < 1e-7 en 3 personajes, con y sin inclinación).
 - `rig action=create|add_bones|bind` (huesos y unión de mallas): `ops/rig/skeleton.rs` y `crates/geom/src/skeleton.rs`. Los
   pesos automáticos de Blender no fallan con error: dejan vértices sin peso si otra superficie tapa los huesos, y suman 0,98-1.
+- Máscaras y superficies (`docs/rig.md`): `rig action=mask|remove_mask` y `select.group` en `ops/rig/masks.rs` (`members` y
+  `exists`, compartidos con `curl.keep_group`); `select.surface` en `ops/rig/surface.rs` (lee malla, UV y color) y
+  `crates/geom/src/surface.rs` (recorrido y límites). `look shading=weights`: `ops/look/weights.rs`. Capacidad `masks`.
+- Clips al importar y exportar: `settle_keys` y `rate_warning` en `ops/animate/clips.rs`; la comparación de
+  `verify_reimport`, en `clips` de `VERIFY` y `clip_faults` (`ops/io.rs`).
 - Tableros isométricos (`docs/iso.md`): `stage ortho/ortho_scale/elevation` (`ops/stage/ortho.rs`) y `object action=fit`
   (`ops/object/fit.rs`, equivale a escalar y centrar de `prepare_prop.py`); aritmética en `crates/geom/src/iso.rs`.
 - Personajes animados (`docs/character.md`): `object action=fit` con esqueleto (`ops/object/fit.rs`), clips
@@ -30,6 +35,8 @@ Reglas en `CLAUDE.md`; archivos del original modificados, en `FORK.md`.
   (diferencia < 1e-6, medida por esquinas de cara: el exportador puede fundir algún vértice distinto).
 - Argumento nuevo en una herramienta existente: un puente antiguo lo ignora sin avisar; añadirlo a `without_fork` y a su
   gemelo de `batch` en `crates/server/src/tools.rs`.
+- Campo nuevo en `RigSelect` u otra estructura con `deny_unknown_fields`: `skip_serializing_if`, o un puente antiguo
+  rechaza todas las llamadas que la usen.
 - Peticiones de los proyectos: `CLAUDE.md` y `.github/ISSUE_TEMPLATE/capability-request.md`.
 - `crates/server/tests/e2e.rs` comprueba el número exacto de herramientas.
 - Definiciones recortadas: `crates/server/src/brief.rs`. Una herramienta nueva necesita su resumen en `SUMMARIES` (sin él
@@ -46,6 +53,10 @@ Reglas en `CLAUDE.md`; archivos del original modificados, en `FORK.md`.
 ## Convenciones y trampas
 - Prueba base sin cambios (`7c11615`, Windows, Blender 5.2, 2026-12-22): unitarias, clippy y 43 e2e, todo pasa.
 - `cargo test` no recompila la DLL del puente: sin el `cargo build` previo, los e2e usan la anterior.
+- Al reimportar un GLB con el original en la escena, sus acciones se llaman `Nod.001`; el nombre bueno está en la pista
+  del NLA. Leer las pistas antes que la acción activa.
+- El importador glTF guarda los tiempos en precisión simple: la última clave llega a 30,99999 y el exportador la recorta.
+- `exec` protegido no deja importar `ast`: en los e2e, guardar datos entre llamadas con `json`.
 - Deshacer no restaura los píxeles en memoria de una imagen que sigue existiendo: `resize` la sustituye por una copia.
 - En los e2e, un `exec` sin `read_only` crea su propio paso de deshacer; al recrear el personaje, borrar también
   `D.armatures` o el nuevo se llama `Rig.001`.
