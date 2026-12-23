@@ -60,6 +60,7 @@ Reglas en `CLAUDE.md`; archivos del original modificados, en `FORK.md`.
   (compilación de desarrollo, ~1 min frente a más de 2)
 
 ## Convenciones y trampas
+- El MCP `blender-rust` se carga desde el `.mcp.json` del repo (ya no desde el ámbito de usuario) y `.claude/settings.json` lo aprueba, también en worktrees. Ejecuta la copia instalada en `%LOCALAPPDATA%/rust-blender-mcp/bin`, no la recién compilada. Una rama anterior no lo tiene hasta traer `main`.
 - Prueba base sin cambios (`7c11615`, Windows, Blender 5.2, 2026-12-22): unitarias, clippy y 43 e2e, todo pasa.
 - `cargo test` no recompila la DLL del puente: sin el `cargo build` previo, los e2e usan la anterior.
 - Al reimportar un GLB con el original en la escena, sus acciones se llaman `Nod.001`; el nombre bueno está en la pista
