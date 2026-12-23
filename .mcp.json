@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "blender-rust": {
+      "type": "stdio",
+      "command": "${LOCALAPPDATA:-}/rust-blender-mcp/bin/rust-blender-mcp.exe",
+      "args": [
+        "--exec",
+        "guarded"
+      ]
+    }
+  }
+}
