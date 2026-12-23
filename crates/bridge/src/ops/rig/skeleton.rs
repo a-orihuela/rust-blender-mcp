@@ -10,8 +10,8 @@ pub(super) fn check(a: &RigArgs) -> Result<(), OpErr> {
     let act = a.action;
     let need = |ok: bool, msg: &str| if ok { Ok(()) } else { Err(invalid(msg)) };
     need(
-        a.armature.is_none() || matches!(act, Create | Bind),
-        "armature is for create and bind; the other actions take the armature in objects",
+        a.armature.is_none() || matches!(act, Create | Bind | RigAction::Attach),
+        "armature is for create, bind and attach; the other actions take the armature in objects",
     )?;
     need(
         a.new_bones.is_empty() || matches!(act, Create | AddBones),

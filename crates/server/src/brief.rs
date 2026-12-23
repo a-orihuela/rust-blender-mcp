@@ -71,15 +71,15 @@ const SUMMARIES: &[(&str, &str)] = &[
     ),
     (
         "material",
-        "Principled materials from plain values and image textures: set (create or update, and assign), assign, list, replace, textures (also shrink them), repair (imported FBX and OBJ), manifest. For anything more elaborate use nodes.",
+        "Principled materials from plain values and image textures: set (create or update, and assign), assign, list, replace, textures (also shrink them), repair (imported FBX and OBJ), manifest, paint (a line on the texture, by its place on the model). For anything more elaborate use nodes.",
     ),
     (
         "measure",
-        "Spatial facts in world space: bounds, distance, raycast, overlaps, islands, nearest, camera_pick, surface_sample, section, placement. check validates meshes or the scene for a destination (profile general, game, print, scene, heavy); mesh_edit fixes what it reports.",
+        "Spatial facts in world space: bounds, distance, raycast, overlaps, islands, nearest, camera_pick, surface_sample, section, placement. check validates meshes or the scene for a destination (profile general, game, print, scene, heavy); profile generated lists the usual defects of an AI-made model with their repair; mesh_edit fixes what it reports.",
     ),
     (
         "mesh_edit",
-        "Process meshes: cleanup (merge, normals, fill_holes, delete_loose, delete_pieces, degenerate, dissolve), decimate, subdivide, remesh, shading, boolean, symmetrize, separate, extrude, inset, bevel; set_geometry makes a mesh from verts and faces. select restricts it to part of the mesh. Reports counts.",
+        "Process meshes: cleanup (merge, normals, fill_holes (on an imported model with distance or max_edges, or its UV seams count as holes), delete_faces, delete_loose, delete_pieces, degenerate, dissolve), decimate, subdivide, remesh, shading, boolean, symmetrize, separate, extrude, inset, bevel; set_geometry makes a mesh from verts and faces. select restricts it to part of the mesh. Reports counts.",
     ),
     (
         "modifier",
@@ -99,7 +99,7 @@ const SUMMARIES: &[(&str, &str)] = &[
     ),
     (
         "rig",
-        "Skeletons and skin weights: create an armature with named bones, add_bones, bind meshes to it (automatic weights, or one bone). On bound meshes, named in objects (always needed, also by report): report, stretch (how much a clip deforms a region), normalize, limit, assign, remove, transfer, deform on or off, merge bones; curl closes hands that have no finger bones by bending the mesh; mask and remove_mask keep a selection as a vertex group. select picks vertices in the rest pose, also by connected surface; dry_run only reports. Before repairing a face that deforms, read help tool=rig.",
+        "Skeletons and skin weights: create an armature with named bones, add_bones, bind meshes to it (automatic weights, or one bone). On bound meshes, named in objects (always needed, also by report): report, stretch (how much a clip deforms a region), normalize, limit, assign, remove, transfer, deform on or off, merge bones; curl closes hands that have no finger bones by bending the mesh; mask and remove_mask keep a selection as a vertex group; attach hangs a weapon from a hand and held checks it through a clip. select picks vertices in the rest pose, also by connected surface; dry_run only reports. Before repairing a face that deforms, read help tool=rig.",
     ),
     (
         "scene",

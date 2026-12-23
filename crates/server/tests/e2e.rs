@@ -1325,7 +1325,8 @@ fn batch_atomic_transactions_dry_run_and_revisions() {
             "clips",
             "held",
             "skeleton",
-            "masks"
+            "masks",
+            "repair"
         ]),
         "{}",
         launched.data

@@ -35,6 +35,7 @@ pub const BRIDGE_CAPABILITIES: &[&str] = &[
     "held",
     "skeleton",
     "masks",
+    "repair",
 ];
 /// Environment variable that makes the bridge also listen on TCP, e.g.
 /// `127.0.0.1:19876` (or port 0 for any free port). Unset: local socket only.

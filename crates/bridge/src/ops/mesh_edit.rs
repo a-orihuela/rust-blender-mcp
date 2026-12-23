@@ -5,6 +5,7 @@
 use crate::error::{OpErr, OpResult, describe, invalid};
 use crate::ops::io::call_op;
 use crate::ops::modifier::apply_one;
+use crate::ops::repair;
 use crate::ops::scene::{evaluated_counts, mesh_counts};
 use crate::ops::util::{object_mode, rad, remove_orphans, select_only, update};
 use crate::px::{Obj, Px, bpy, foreach_set_bool};
@@ -485,7 +486,7 @@ fn select_domain(op: MeshEditOp) -> Option<&'static str> {
         // Loose edges and vertices have no face to be selected by.
         DeleteLoose => Some("VERT"),
         Merge | Normals | Flip | Triangulate | Quads | FillHoles | Degenerate | Dissolve
-        | DeletePieces | ShadeSmooth | ShadeFlat | Symmetrize | Extrude | Inset
+        | DeletePieces | DeleteFaces | ShadeSmooth | ShadeFlat | Symmetrize | Extrude | Inset
         | SetFaceMaterial => Some("FACE"),
         Decimate | Subdivide | Remesh | ShadeAuto | ConvexHull | Boolean | SeparateLoose
         | SeparateMaterial | SetGeometry => None,
@@ -666,8 +667,61 @@ struct Done {
     normals_changed: bool,
     /// Borders that fill_holes could not close.
     open: Option<usize>,
+    /// What fill_holes did on a mesh cut along its seams.
+    seamed: Option<Seamed>,
     /// Faces of each piece that delete_pieces removed, and the pieces there were.
     pieces: Option<(Vec<usize>, usize)>,
+}
+
+struct Seamed {
+    /// Edges of the rim and triangles of the patch of each hole closed.
+    closed: Vec<(usize, usize)>,
+    /// Holes left for having more than max_edges.
+    long: usize,
+}
+
+/// fill_holes that takes vertices at the same place for one, in repair/.
+fn fill_seamed(
+    py: Python<'_>,
+    a: &MeshEditArgs,
+    o: &Obj<'_>,
+    b: &Bm<'_>,
+    done: &mut Done,
+) -> Result<(), OpErr> {
+    let place = match a.uv_from {
+        None => None,
+        Some(p) => Some(
+            o.g("matrix_world")?
+                .call_method0("inverted_safe")?
+                .call_method1("__matmul__", (vector(py, p)?,))?
+                .call_method0("to_tuple")?
+                .extract::<(f64, f64, f64)>()?,
+        ),
+    };
+    let slots = o.g("material_slots")?.each()?;
+    let mats: Vec<Obj<'_>> = slots
+        .iter()
+        .map(|s| s.g("material"))
+        .collect::<PyResult<_>>()?;
+    b.set("DIST", a.distance.unwrap_or(1e-4))?;
+    b.set("MOST", a.max_edges)?;
+    b.set("PLACE", place)?;
+    b.set("MATS", mats)?;
+    py.run(repair::BASE_COLOR, Some(&b.scope), None)?;
+    repair::run_source(py, repair::HOLES, &b.scope)?;
+    repair::run_source(py, repair::FILL, &b.scope)?;
+    done.open = Some(b.eval(c"left")?.extract()?);
+    done.seamed = Some(Seamed {
+        closed: b.eval(c"closed")?.extract()?,
+        long: b.eval(c"long")?.extract()?,
+    });
+    Ok(())
+}
+
+fn vector<'py>(py: Python<'py>, p: [f64; 3]) -> PyResult<Obj<'py>> {
+    py.import("mathutils")?
+        .getattr("Vector")?
+        .call1((p.to_vec(),))
 }
 
 fn one(
@@ -766,6 +820,21 @@ fn edit<'py>(
                     "angle_face_threshold" => limit,
                     "angle_shape_threshold" => limit);
                 b.op("join_triangles", &kw).map(|_| ())
+            })?
+        }
+        MeshEditOp::FillHoles if seam_aware(a) => {
+            done.picked = with_bmesh(py, &mesh, pick, |b| fill_seamed(py, a, o, b, done))?
+        }
+        MeshEditOp::DeleteFaces => {
+            done.picked = with_bmesh(py, &mesh, pick, |b| {
+                if b.eval(c"len(F) == len(bm.faces)")?.is_truthy()? {
+                    return Err(invalid(format!(
+                        "select matches every face of '{}', which would leave it empty: use object action=delete for that",
+                        o.string("name")?
+                    )));
+                }
+                let kw = kwargs!(py, "geom" => b.eval(c"F")?, "context" => "FACES");
+                b.op("delete", &kw).map(|_| ())
             })?
         }
         MeshEditOp::FillHoles => {
@@ -1090,7 +1159,20 @@ fn edit<'py>(
     Ok(())
 }
 
+/// Whether fill_holes was asked for what only repair/ does.
+fn seam_aware(a: &MeshEditArgs) -> bool {
+    a.distance.is_some() || a.max_edges.is_some() || a.uv_from.is_some()
+}
+
 fn check_args(a: &MeshEditArgs) -> Result<(), OpErr> {
+    if a.op != MeshEditOp::FillHoles && (a.max_edges.is_some() || a.uv_from.is_some()) {
+        return Err(invalid("max_edges and uv_from are for fill_holes only"));
+    }
+    if a.op == MeshEditOp::DeleteFaces && a.select.is_none() {
+        return Err(invalid(
+            "delete_faces needs select: the faces to delete, by indices, bounds or material",
+        ));
+    }
     if a.select
         .as_ref()
         .and_then(|s| s.indices.as_ref())
@@ -1102,7 +1184,7 @@ fn check_args(a: &MeshEditArgs) -> Result<(), OpErr> {
     }
     if a.select.is_some() && select_domain(a.op).is_none() {
         return Err(invalid(format!(
-            "select does not work with {:?}: it acts on the whole mesh. It works with merge, normals, flip, triangulate, quads, fill_holes, delete_loose, delete_pieces, degenerate, dissolve, shade_smooth, shade_flat, symmetrize, extrude, inset, bevel, set_face_material and set_sharp",
+            "select does not work with {:?}: it acts on the whole mesh. It works with merge, normals, flip, triangulate, quads, fill_holes, delete_loose, delete_pieces, delete_faces, degenerate, dissolve, shade_smooth, shade_flat, symmetrize, extrude, inset, bevel, set_face_material and set_sharp",
             a.op
         )));
     }
@@ -1199,6 +1281,16 @@ pub fn run(py: Python<'_>, a: &MeshEditArgs) -> OpResult {
         if let Some(n) = done.open.filter(|n| *n > 0) {
             line.push_str(&format!("; {n} open border(s) left"));
         }
+        if let Some(s) = &done.seamed {
+            let rims: Vec<String> = s.closed.iter().map(|(n, _)| n.to_string()).collect();
+            line.push_str(&format!("; {} hole(s) closed", rims.len()));
+            if !rims.is_empty() {
+                line.push_str(&format!(" (edges: {})", rims.join(", ")));
+            }
+            if s.long > 0 {
+                line.push_str(&format!("; {} longer than max_edges left open", s.long));
+            }
+        }
         if let Some((gone, total)) = &done.pieces {
             line.push_str(&format!(
                 "; {} of {total} pieces deleted ({} faces)",
@@ -1232,6 +1324,8 @@ pub fn run(py: Python<'_>, a: &MeshEditArgs) -> OpResult {
             "selected": done.picked.map(|p| json!({"verts": p.verts, "edges": p.edges, "faces": p.faces})),
             "changed": done.changed,
             "open_borders": done.open,
+            "closed_holes": done.seamed.as_ref().map(|s| &s.closed),
+            "longer_holes": done.seamed.as_ref().map(|s| s.long),
             "deleted_pieces": done.pieces.as_ref().map(|(gone, _)| gone),
             "custom_normals_preserved": done.normals,
             "modifier": done.modifier,

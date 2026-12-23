@@ -29,6 +29,7 @@ pub mod object_admin;
 pub mod render;
 pub mod render_cfg;
 pub mod render_passes;
+pub mod repair;
 pub mod rig;
 pub mod scatter;
 pub mod scene;

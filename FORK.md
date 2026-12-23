@@ -8,7 +8,8 @@ distributed under the same Apache License 2.0 (see `LICENSE`). Forked from upstr
 `<upstream version>+fork.<n>`, in `Cargo.toml` only: `0.6.0+fork.1` is upstream's 0.6.0 with the first set of changes,
 `fork.2` adds the isometric camera and `fit`, `fork.3` what an animated character needs, `fork.4` weapons in `fit`,
 `fork.5` making bones and binding meshes, `fork.6` masks, selections that follow a surface, `look shading=weights` and
-clips that keep their last frame and are checked on export. Raise `n` for each version that is installed, and start again at 1 after
+clips that keep their last frame and are checked on export, `fork.7` the repairs of generated models and what hangs from a
+hand. Raise `n` for each version that is installed, and start again at 1 after
 merging an upstream release.
 
 A build of the fork uses the bridge library next to its executable. Without one it stops: `bridge.sha256` has upstream's
@@ -36,6 +37,11 @@ To publish one: merge, `cargo build --release --workspace --locked`, close every
   `docs/character.md`.
 - Weapons (`object action=fit options.length`): `crates/geom/src/axis.rs` (ported from `prepare_weapon.py` of
   sf2remaster, same owner), `crates/bridge/src/ops/object/fit/held.rs`, `crates/server/tests/held.rs`, `docs/weapon.md`.
+- Generated models (`measure profile=generated`, `mesh_edit op=delete_faces`, `fill_holes` across UV seams, `material
+  action=paint`): `crates/bridge/src/ops/repair.rs`, `crates/bridge/src/ops/repair/`, `crates/geom/src/paint.rs`,
+  `docs/generated.md`. They do what `fill_holes.py`, `cut_faces.py` and `paint_mouth.py` of iso-editor (same owner) did.
+- What hangs from a bone (`rig action=attach`, `held`): `crates/bridge/src/ops/rig/hold.rs`, `crates/bridge/src/ops/rig/hold.py`.
+- Tests of both: `crates/server/tests/repair.rs`.
 - Short tool definitions and the `help` tool: `crates/server/src/brief.rs`, `crates/server/tests/brief.rs`.
 - Tests: `crates/server/tests/fixes.rs` (of the changes listed below), `crates/server/tests/support/mod.rs` (client
   shared by the tests of the fork).
@@ -67,6 +73,10 @@ To publish one: merge, `cargo build --release --workspace --locked`, close every
   `README.md`.
 - For masks, surfaces and the weights view: `crates/proto/src/args.rs`, `crates/proto/src/lib.rs` (the `masks`
   capability), `crates/geom/src/lib.rs`, `crates/bridge/src/ops/look.rs`, `crates/server/src/tools.rs`,
+  `crates/server/src/instructions.md`, `crates/server/tests/e2e.rs` (capabilities), `README.md`.
+- For generated models and what hangs from a bone: `crates/proto/src/args.rs`, `crates/proto/src/lib.rs` (the `repair`
+  capability), `crates/geom/src/lib.rs`, `crates/bridge/src/ops/mod.rs`, `crates/bridge/src/ops/check.rs`,
+  `crates/bridge/src/ops/material.rs`, `crates/bridge/src/ops/mesh_edit.rs`, `crates/server/src/tools.rs`,
   `crates/server/src/instructions.md`, `crates/server/tests/e2e.rs` (capabilities), `README.md`.
 - Version and address of the fork: `Cargo.toml`, `Cargo.lock`, `npm/pin-bridge.mjs`,
   `crates/server/extension/blender_manifest.toml`, `README.md`.

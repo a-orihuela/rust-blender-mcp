@@ -21,7 +21,7 @@ fn shrink(size: [i64; 2], max: i64) -> Option<[i64; 2]> {
 /// Puts a copy in the place of a packed image. Undo keeps the pixels that a
 /// datablock has in memory, so undoing a change of size in place would show
 /// the small image over the data of the big one; a removed one is read again.
-fn renew<'py>(py: Python<'py>, image: &Obj<'py>, name: &str) -> PyResult<Obj<'py>> {
+pub(crate) fn renew<'py>(py: Python<'py>, image: &Obj<'py>, name: &str) -> PyResult<Obj<'py>> {
     let new = image.call_method0("copy")?;
     new.setattr("use_fake_user", image.g("use_fake_user")?)?;
     image.call_method1("user_remap", (&new,))?;

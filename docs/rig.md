@@ -104,6 +104,16 @@ lengths of the hand bone from its head: the same values suit both hands and any 
 `curl` starts from the mesh as it is, so a second call bends more: `undo` before trying other values. The reply gives the
 edges stretched most; at a sharp angle the palm side is squeezed and the back of the hand opens.
 
+## What hangs from a bone
+
+`attach` hangs a weapon, a shield or a hat from a bone, and `held` checks it through a clip: the recipe is in
+[`weapon.md`](weapon.md).
+
+- `attach` without `hold` leaves the object where it is in the pose shown, and only ties it. With `hold={}` its origin goes to
+  the middle of what the bone moves (the fist), in the rest pose or in `hold.frame` of `clip`.
+- `objects` that hang from others of the list come along. A mesh with a skeleton of its own is refused.
+- `held` takes the armature, for all that hangs from it, or the objects. It changes nothing.
+
 ## What to know
 
 - Only groups of deforming bones count as weights. Mask groups are never touched.

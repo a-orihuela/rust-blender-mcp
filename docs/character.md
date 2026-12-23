@@ -8,7 +8,8 @@ Skin weights and hands are in [`rig.md`](rig.md); models without a skeleton, in 
    new scene has 24.
 2. `object action=delete objects=[Cube]`, in a new scene: the export takes everything in it. With other things in the
    scene, give `objects` to the export, the armature included.
-3. `file action=import path=C:/hero/base.glb`
+3. `file action=import path=C:/hero/base.glb`, and `measure action=check profile=generated`: holes, crumbs and bad weights, each
+   with its repair ([`generated.md`](generated.md)).
 4. `animate action=import_clips target=object:Armature replace=true clips=[{"path": "C:/hero/walk.glb"}, {"path": "C:/hero/hit_01.glb", "name": "hit"}]`
 5. `animate action=rest_bones target=object:Armature bones=["*Neck", "*Head"]`, if the head must not nod.
 6. The face and the hands, if they need it: see [`rig.md`](rig.md). After the clips, because `stretch` proves the face with
