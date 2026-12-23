@@ -146,7 +146,12 @@ class Item:
         self.origin = back @ o.matrix_world.translation
         self.tip = (back.to_3x3() @ o.matrix_world.to_3x3() @ Vector(axis)).normalized()
         self.hand = is_part(self.bone, "hand")
-        self.hands = [b.name for b in arm.data.bones if is_part(b.name, "hand") and b.name != self.bone] if self.hand else []
+        # Not the control bones, such as ik_hand_r, which move no mesh.
+        self.hands = [
+            b.name
+            for b in arm.data.bones
+            if is_part(b.name, "hand") and b.name != self.bone and (body.share({b.name}) > 0.5).any()
+        ] if self.hand else []
         self.grasps = {n: body.grasp(n) for n in [self.bone, *self.hands]}
         # The arm that carries it is meant to touch it.
         near = moved_by(arm, self.bone)

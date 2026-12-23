@@ -346,6 +346,7 @@ def bone(name, head, tail, parent=None):
     b.head, b.tail, b.parent = head, tail, arm.data.edit_bones[parent] if parent else None
 bone("Spine", (0, 0, .4), (0, 0, 1.4))
 bone("Head", (0, 0, 1.4), (0, 0, 1.8), "Spine")
+bone("ik_hand_r", (-.4, 0, .9), (-.4, 0, .7), "Spine")
 for side, s in (("Left", 1), ("Right", -1)):
     bone(side + "ForeArm", (.4 * s, 0, 1.2), (.4 * s, 0, .9), "Spine")
     bone(side + "Hand", (.4 * s, 0, .9), (.4 * s, 0, .7), side + "ForeArm")
