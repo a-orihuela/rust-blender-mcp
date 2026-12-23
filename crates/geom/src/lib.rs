@@ -21,6 +21,7 @@ pub mod camera;
 pub mod curl;
 pub mod inventory;
 pub mod iso;
+pub mod paint;
 pub mod skeleton;
 pub mod surface;
 pub mod weights;

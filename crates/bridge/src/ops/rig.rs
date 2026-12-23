@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 mod curl;
+mod hold;
 mod masks;
 mod skeleton;
 mod surface;
@@ -498,8 +499,8 @@ fn check_args(a: &RigArgs) -> Result<(), OpErr> {
         "keep is for remove only",
     )?;
     need(
-        a.to.is_none() || matches!(act, Assign | Remove | Deform | Merge | Bind),
-        "to is for assign, remove, deform, merge and bind",
+        a.to.is_none() || matches!(act, Assign | Remove | Deform | Merge | Bind | Attach),
+        "to is for assign, remove, deform, merge, bind and attach",
     )?;
     need(
         a.falloff.is_none() || act == Assign,
@@ -540,8 +541,12 @@ fn check_args(a: &RigArgs) -> Result<(), OpErr> {
         "enabled is for deform only",
     )?;
     need(
-        a.clip.is_none() && a.samples.is_none() || act == Stretch,
-        "clip and samples are for stretch only",
+        a.clip.is_none() || matches!(act, Stretch | Held | Attach),
+        "clip is for stretch, held and attach only",
+    )?;
+    need(
+        a.samples.is_none() || matches!(act, Stretch | Held),
+        "samples is for stretch and held only",
     )?;
     need(
         a.curl.is_none() || act == Curl,
@@ -553,6 +558,7 @@ fn check_args(a: &RigArgs) -> Result<(), OpErr> {
             .is_none_or(|s| s.min_weight.is_none() || !s.bones.is_empty()),
         "select.min_weight needs select.bones",
     )?;
+    hold::check(a)?;
     masks::check(a)?;
     skeleton::check(a)?;
     match act {
@@ -1798,6 +1804,8 @@ pub fn run(py: Python<'_>, a: &RigArgs) -> OpResult {
         RigAction::Create => skeleton::create(py, a),
         RigAction::AddBones => skeleton::add(py, a),
         RigAction::Bind => skeleton::bind(py, a),
+        RigAction::Attach => hold::attach(py, a),
+        RigAction::Held => hold::held(py, a),
         _ => edit(py, a),
     }
 }

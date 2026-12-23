@@ -78,7 +78,7 @@ impl Op {
             Op::Material(a) => match a.action {
                 MaterialAction::List => false,
                 MaterialAction::Textures => !matches!(a.mode.as_deref(), None | Some("list")),
-                MaterialAction::Repair => !a.dry_run,
+                MaterialAction::Repair | MaterialAction::Paint => !a.dry_run,
                 // Writes a file, never the scene.
                 MaterialAction::Manifest => a.path.is_some(),
                 _ => true,
@@ -709,6 +709,11 @@ pub enum CheckProfile {
     /// instances (proxies counted unproxied), textures, duplicate meshes and
     /// images, coincident objects, subdivision, hidden heavy objects, memory.
     Heavy,
+    /// The usual defects of a model made by AI, each with the call that
+    /// repairs it: holes (UV seams are not taken for holes), parts that float,
+    /// crumbs, and on a character vertices without weight, a face pulled by
+    /// the shoulders and hands without finger bones.
+    Generated,
 }
 
 /// What the bridge handler takes; the tool argument is the action in the merged struct.
@@ -1368,6 +1373,36 @@ pub enum MaterialAction {
     /// tiles, nodes between) and mapping. Returned, or written to `path`.
     /// Scope as list.
     Manifest,
+    /// Draw `stroke` on the base colour image of `objects`, by its place on
+    /// the model: a mouth, or skin over a wrong one. The image is packed; the
+    /// file on disk stays.
+    Paint,
+}
+
+/// A line drawn on the texture of a model. Places are in world space and in
+/// the rest pose.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct PaintStroke {
+    /// The line goes through these, in order. One point makes a dot.
+    pub points: Vec<[f64; 3]>,
+    /// [r, g, b] 0-1 as seen in the image file (sRGB).
+    pub color: [f64; 3],
+    /// Width in metres.
+    pub width: f64,
+    /// Metres over which the edge fades out, beyond the width (default: a
+    /// quarter of it).
+    #[serde(default)]
+    pub feather: Option<f64>,
+    /// 0-1 (default 1).
+    #[serde(default)]
+    pub opacity: Option<f64>,
+    /// The way the painted side looks, [0, -1, 0] for a face: the points are
+    /// moved along it onto the surface, and only faces that look that way are
+    /// painted. Without it the points must lie on the surface.
+    #[serde(default)]
+    pub facing: Option<[f64; 3]>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -1451,7 +1486,10 @@ pub struct MaterialArgs {
     /// For list: light-emitting only.
     #[serde(default)]
     pub emissive: bool,
-    /// For repair: report only.
+    /// For paint.
+    #[serde(default)]
+    pub stroke: Option<PaintStroke>,
+    /// For repair and paint: report only.
     #[serde(default)]
     pub dry_run: bool,
     /// For manifest: the file to write; for replace: the new image.
@@ -1489,8 +1527,13 @@ pub enum MeshEditOp {
     Subdivide,
     /// Rebuild as a uniform watertight mesh with cells of `voxel_size`.
     Remesh,
-    /// Close open borders; says how many it could not close.
+    /// Close open borders; says how many it could not close. An imported
+    /// model is cut along its UV seams: give `distance` (0.0001) or `max_edges`
+    /// there, and only real holes count. The patch takes its weights from the
+    /// rim, and its texture too, or from `uv_from`.
     FillHoles,
+    /// Delete the faces in `select`, and what is left without a face.
+    DeleteFaces,
     /// Remove vertices and edges that belong to no face.
     DeleteLoose,
     /// Remove separate pieces of at most `max_faces` faces; with select, only
@@ -1577,6 +1620,14 @@ pub struct MeshEditArgs {
     /// For delete_pieces: the largest piece to remove.
     #[serde(default)]
     pub max_faces: Option<usize>,
+    /// For fill_holes: leave holes with a longer rim open, such as the bottom
+    /// of a wig.
+    #[serde(default)]
+    pub max_edges: Option<usize>,
+    /// For fill_holes: the patch takes the texture colour at the vertex nearest
+    /// to this world point, in the rest pose.
+    #[serde(default)]
+    pub uv_from: Option<[f64; 3]>,
     #[serde(default)]
     pub levels: Option<u32>,
     #[serde(default)]

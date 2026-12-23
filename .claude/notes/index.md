@@ -34,6 +34,14 @@ Reglas en `CLAUDE.md`; archivos del original modificados, en `FORK.md`.
 - Armas (`docs/weapon.md`): `object action=fit options.length/grip/axis/flip/roll` (`ops/object/fit/held.rs`, eje largo en
   `crates/geom/src/axis.rs`). Mismo resultado que `prepare_weapon.py` de sf2remaster en copias inclinadas de 12 armas
   (diferencia < 1e-6, medida por esquinas de cara: el exportador puede fundir algún vértice distinto).
+- Modelos generados (`docs/generated.md`): `measure profile=generated` (`ops/repair/generated.py`), `fill_holes` con
+  `distance`/`max_edges`/`uv_from` (`ops/repair/holes.py`, `fill.py`: vértices en el mismo sitio cuentan como uno),
+  `delete_faces` y `material action=paint` (`ops/repair/paint.rs`, `crates/geom/src/paint.rs`). Comparado en copias con los
+  scripts de iso-editor: `cut_faces.py`, mismas caras; `fill_holes.py`, mismos agujeros y número de caras, pero sus parches
+  quedaban del revés; `paint_mouth.py`, misma línea (bordes algo distintos).
+- Lo que cuelga de un hueso (`docs/weapon.md`): `rig action=attach|held` (`ops/rig/hold.rs`, `hold.py`). El desplazamiento
+  coincide con el nodo del GLB exportado y con colocaciones hechas a mano en Godot. Si una mano está abierta o tiene placas no
+  se puede medir con fiabilidad (probado): queda como aviso para mirar. Capacidad `repair`.
 - Argumento nuevo en una herramienta existente: un puente antiguo lo ignora sin avisar; añadirlo a `without_fork` y a su
   gemelo de `batch` en `crates/server/src/tools.rs`.
 - Campo nuevo en `RigSelect` u otra estructura con `deny_unknown_fields`: `skip_serializing_if`, o un puente antiguo

@@ -8,10 +8,11 @@ use crate::jobs::RenderJobs;
 use crate::sessions::{Sessions, discover, find_blender, routed, routed_pid};
 use base64::Engine;
 use bmcp_proto::{
-    AnimateAction, AnimateArgs, AssetArgs, BakeArgs, BatchArgs, ExecArgs, FailKind, FileAction,
-    FileArgs, InspectArgs, LookArgs, MaterialArgs, MeasureArgs, MeshEditArgs, MeshEditOp,
-    ModifierArgs, NodesArgs, ObjectAction, ObjectArgs, Op, RenderAction, RenderArgs, Reply,
-    RigAction, RigArgs, SceneArgs, SetArgs, Shading, StageArgs, UndoArgs, UvArgs,
+    AnimateAction, AnimateArgs, AssetArgs, BakeArgs, BatchArgs, CheckProfile, ExecArgs, FailKind,
+    FileAction, FileArgs, InspectArgs, LookArgs, MaterialAction, MaterialArgs, MeasureAction,
+    MeasureArgs, MeshEditArgs, MeshEditOp, ModifierArgs, NodesArgs, ObjectAction, ObjectArgs, Op,
+    RenderAction, RenderArgs, Reply, RigArgs, SceneArgs, SetArgs, Shading, StageArgs, UndoArgs,
+    UvArgs,
 };
 use rmcp::handler::server::{router::tool::ToolRouter, tool::ToolCallContext, wrapper::Parameters};
 use rmcp::model::{
@@ -54,6 +55,40 @@ const SKELETON: &str = "rig action=create, add_bones or bind";
 /// And its sixth.
 const MASKS: &str = "masks, select.group or select.surface of rig";
 const WEIGHTS: &str = "look shading=weights";
+/// And its seventh.
+const DELETE_FACES: &str = "mesh_edit op=delete_faces";
+const SEAMED: &str = "fill_holes with distance, max_edges or uv_from";
+const PAINT: &str = "material action=paint";
+const GENERATED: &str = "measure profile=generated";
+const CARRY: &str = "rig action=attach or held";
+
+/// What an edit asks of the bridge beyond upstream's: one without it cannot
+/// read the operation, or closes seams as if they were holes.
+fn edit_kind(a: &MeshEditArgs) -> Option<&'static str> {
+    match a.op {
+        MeshEditOp::DeletePieces => Some("delete_pieces"),
+        MeshEditOp::DeleteFaces => Some(DELETE_FACES),
+        MeshEditOp::FillHoles
+            if a.distance.is_some() || a.max_edges.is_some() || a.uv_from.is_some() =>
+        {
+            Some(SEAMED)
+        }
+        _ => None,
+    }
+}
+
+/// The same for a rig call.
+fn rig_kind(a: &RigArgs) -> &'static str {
+    if a.action.is_skeleton() {
+        SKELETON
+    } else if a.needs_repair() {
+        CARRY
+    } else if a.needs_masks() {
+        MASKS
+    } else {
+        "rig"
+    }
+}
 
 /// What every tool takes on top of its own arguments.
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -280,6 +315,7 @@ impl BlenderServer {
             HELD => "held",
             SKELETON => "skeleton",
             MASKS | WEIGHTS => "masks",
+            DELETE_FACES | SEAMED | PAINT | GENERATED | CARRY => "repair",
             _ => "iso",
         };
         let client = self.sessions.client().await.ok()?;
@@ -1018,7 +1054,7 @@ impl BlenderServer {
     }
 
     #[tool(
-        description = "Principled materials from plain values: colour, metallic, roughness, emission, alpha, transmission, and image textures per channel (correct colour spaces and normal map wired), with tiling via uv_scale, uv_offset and uv_rotation. set creates or updates and can assign to objects; linked_policy decides what happens to values aimed at texture-driven inputs. assign and list do the rest; replace swaps one material for another keeping slots; textures lists, packs, unpacks, recolours, repoints, reloads or shrinks images; repair fixes imported FBX and OBJ materials; manifest gives JSON. For anything more elaborate use nodes."
+        description = "Principled materials from plain values: colour, metallic, roughness, emission, alpha, transmission, and image textures per channel (correct colour spaces and normal map wired), with tiling via uv_scale, uv_offset and uv_rotation. set creates or updates and can assign to objects; linked_policy decides what happens to values aimed at texture-driven inputs. assign and list do the rest; replace swaps one material for another keeping slots; textures lists, packs, unpacks, recolours, repoints, reloads or shrinks images; repair fixes imported FBX and OBJ materials; manifest gives JSON; paint draws a line on the texture by its place on the model (a mouth, skin over a mistake). For anything more elaborate use nodes."
     )]
     async fn material(
         &self,
@@ -1029,18 +1065,23 @@ impl BlenderServer {
         {
             return Ok(old);
         }
+        if args.action == MaterialAction::Paint
+            && let Some(old) = self.without_fork(PAINT).await
+        {
+            return Ok(old);
+        }
         self.run(Op::Material(args)).await
     }
 
     #[tool(
-        description = "Process meshes in one call: merge by distance, recalculate or flip normals, triangulate, tris to quads, decimate to a ratio or triangle count, subdivide, voxel remesh, fill holes, delete loose geometry, remove degenerates, limited dissolve, shade smooth/flat/auto, convex hull, boolean with another object (applied, or kept as a live modifier), symmetrize, separate loose parts or by material, and modelling on parts of a mesh: extrude, inset, bevel, set_face_material, set_sharp. select restricts an edit to faces, edges or vertices by index, material or bounding box. preserve_normals keeps custom split normals through triangulate, dissolve, decimate and shade_auto. set_geometry creates a mesh object, or replaces the geometry of an existing one, from verts and faces in one call: fast for any size, objects[0] names it. Reports counts before and after. The fixes for what measure action=check reports."
+        description = "Process meshes in one call: merge by distance, recalculate or flip normals, triangulate, tris to quads, decimate to a ratio or triangle count, subdivide, voxel remesh, fill holes (with distance or max_edges on an imported model, whose UV seams are not holes), delete faces, delete loose geometry, remove degenerates, limited dissolve, shade smooth/flat/auto, convex hull, boolean with another object (applied, or kept as a live modifier), symmetrize, separate loose parts or by material, and modelling on parts of a mesh: extrude, inset, bevel, set_face_material, set_sharp. select restricts an edit to faces, edges or vertices by index, material or bounding box. preserve_normals keeps custom split normals through triangulate, dissolve, decimate and shade_auto. set_geometry creates a mesh object, or replaces the geometry of an existing one, from verts and faces in one call: fast for any size, objects[0] names it. Reports counts before and after. The fixes for what measure action=check reports."
     )]
     async fn mesh_edit(
         &self,
         Parameters(args): Parameters<MeshEditArgs>,
     ) -> Result<CallToolResult, McpError> {
-        if args.op == MeshEditOp::DeletePieces
-            && let Some(old) = self.without_fork("delete_pieces").await
+        if let Some(what) = edit_kind(&args)
+            && let Some(old) = self.without_fork(what).await
         {
             return Ok(old);
         }
@@ -1101,28 +1142,27 @@ impl BlenderServer {
     }
 
     #[tool(
-        description = "Spatial facts in world space with modifiers applied, picked by action: bounds, distance, raycast (one or a batch, with hit material), overlaps, islands, nearest surface points, camera_pick (image [x, y] to object/face/material), surface_sample (a height grid), section (a plane through meshes) and placement (ground gap, tilt, no-go overlap). Use it to place things precisely, inspect renders and find floating or interpenetrating parts. check validates meshes or the whole scene for a destination (profile general, game, print, scene or heavy) and reports problems with counts: non-manifold edges, flipped normals, zero-area faces, loose vertices, n-gons, missing UVs, unapplied scale, triangle budget, watertightness; scene profile: missing textures and libraries, wrong colour spaces, visibility mismatches, orphans; heavy: render weight. mesh_edit does the fixing. Results also come back as structured data.",
+        description = "Spatial facts in world space with modifiers applied, picked by action: bounds, distance, raycast (one or a batch, with hit material), overlaps, islands, nearest surface points, camera_pick (image [x, y] to object/face/material), surface_sample (a height grid), section (a plane through meshes) and placement (ground gap, tilt, no-go overlap). Use it to place things precisely, inspect renders and find floating or interpenetrating parts. check validates meshes or the whole scene for a destination (profile general, game, print, scene, heavy or generated) and reports problems with counts: non-manifold edges, flipped normals, zero-area faces, loose vertices, n-gons, missing UVs, unapplied scale, triangle budget, watertightness; scene profile: missing textures and libraries, wrong colour spaces, visibility mismatches, orphans; heavy: render weight; generated: the usual defects of a model made by AI, each with the call that repairs it. mesh_edit does the fixing. Results also come back as structured data.",
         annotations(read_only_hint = true)
     )]
     async fn measure(
         &self,
         Parameters(args): Parameters<MeasureArgs>,
     ) -> Result<CallToolResult, McpError> {
+        if args.action == MeasureAction::Check
+            && args.profile == CheckProfile::Generated
+            && let Some(old) = self.without_fork(GENERATED).await
+        {
+            return Ok(old);
+        }
         self.run(Op::Measure(args)).await
     }
 
     #[tool(
-        description = "Skeletons and skin weights. create makes an armature from named bones (head, tail, parent), add_bones adds more to one, and bind ties meshes to it, with automatic weights or wholly to one bone. On meshes already bound (in objects, by themselves or by their armature; every action but create needs it): report which bones pull a region and what is wrong with the weights, stretch (how much a clip deforms a region), normalize, limit influences, assign a region to a bone with a soft edge, remove bones from a region, transfer weights from another mesh, turn deforming on or off, merge bones, or curl: bend the mesh of hands that have no finger bones into fists (weights stay). select picks vertices in the rest pose by box, index, current bones, how far they are between two bones, the connected surface around a point or a bone (surface: tells a face from the hood around it, up to a crease, a UV seam or a change of colour) or a stored mask (group). mask stores a selection as a vertex group that is not a bone, remove_mask deletes it; look shading=weights shows a mask or the weights of a bone. Every edit reports the vertices and bones it changed; dry_run only reports. To make a face rigid: remove with keep [neck, head] above the neck, then assign the head bone above its base with falloff 0.15, and prove it with stretch; select.bones [head] keeps armour at that height out of it."
+        description = "Skeletons and skin weights. create makes an armature from named bones (head, tail, parent), add_bones adds more to one, and bind ties meshes to it, with automatic weights or wholly to one bone. On meshes already bound (in objects, by themselves or by their armature; every action but create needs it): report which bones pull a region and what is wrong with the weights, stretch (how much a clip deforms a region), normalize, limit influences, assign a region to a bone with a soft edge, remove bones from a region, transfer weights from another mesh, turn deforming on or off, merge bones, or curl: bend the mesh of hands that have no finger bones into fists (weights stay). select picks vertices in the rest pose by box, index, current bones, how far they are between two bones, the connected surface around a point or a bone (surface: tells a face from the hood around it, up to a crease, a UV seam or a change of colour) or a stored mask (group). attach hangs a weapon or a hat from a bone, placed in the fist and aimed in a frame of a clip, and gives its offset for the game; held checks what hangs through a clip (wrong hand, ground, body). mask stores a selection as a vertex group that is not a bone, remove_mask deletes it; look shading=weights shows a mask or the weights of a bone. Every edit reports the vertices and bones it changed; dry_run only reports. To make a face rigid: remove with keep [neck, head] above the neck, then assign the head bone above its base with falloff 0.15, and prove it with stretch; select.bones [head] keeps armour at that height out of it."
     )]
     async fn rig(&self, Parameters(args): Parameters<RigArgs>) -> Result<CallToolResult, McpError> {
-        let what = if args.action.is_skeleton() {
-            SKELETON
-        } else if args.needs_masks() {
-            MASKS
-        } else {
-            "rig"
-        };
-        if let Some(old) = self.without_fork(what).await {
+        if let Some(old) = self.without_fork(rig_kind(&args)).await {
             return Ok(old);
         }
         self.run(Op::Rig(args)).await
@@ -1151,18 +1191,16 @@ impl BlenderServer {
             )));
         }
         let added = args.steps.iter().filter_map(|s| match s.op.as_str() {
-            "rig"
-                if RigAction::SKELETON
-                    .iter()
-                    .any(|k| s.args.get("action") == Some(&json!(k))) =>
-            {
-                Some(SKELETON)
-            }
-            "rig" if matches!(s.to_op(), Ok(Op::Rig(a)) if a.needs_masks()) => Some(MASKS),
-            "rig" => Some("rig"),
-            "mesh_edit" if s.args.get("op") == Some(&json!("delete_pieces")) => {
-                Some("delete_pieces")
-            }
+            "rig" => Some(match s.to_op() {
+                Ok(Op::Rig(a)) => rig_kind(&a),
+                _ => "rig",
+            }),
+            "mesh_edit" => match s.to_op() {
+                Ok(Op::MeshEdit(a)) => edit_kind(&a),
+                _ => None,
+            },
+            "material" if s.args.get("action") == Some(&json!("paint")) => Some(PAINT),
+            "measure" if s.args.get("profile") == Some(&json!("generated")) => Some(GENERATED),
             "object" if s.args.get("action") == Some(&json!("fit")) => {
                 Some(fit_kind(s.args.get("options").and_then(Value::as_object)))
             }

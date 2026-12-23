@@ -50,6 +50,14 @@ pub enum RigAction {
     Mask,
     /// Delete the mask `group`.
     RemoveMask,
+    /// Hang `objects` (a weapon, a hat) from the bone `to` of `armature`,
+    /// where they are now or placed by `hold`. The reply gives the offset for
+    /// a game that attaches them itself.
+    Attach,
+    /// Read only: what hangs from bones, in the rest pose and through `clip`:
+    /// whether it is in its hand or in the other one, where its tip points,
+    /// and the frames where it sinks into the ground or the body.
+    Held,
 }
 
 impl RigAction {
@@ -116,6 +124,30 @@ pub struct RigCurl {
     /// Vertex group that stays still where its weight is over 0.5.
     #[serde(default)]
     pub keep_group: Option<String>,
+}
+
+/// Where to put what a bone carries. Its origin (the grip, after object
+/// action=fit) goes to the middle of what the bone moves: the fist.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct RigHold {
+    /// World direction for the tip. Default: it stays as it is turned.
+    #[serde(default)]
+    pub aim: Option<[f64; 3]>,
+    /// Where the tip is in the object itself: x, -x, y, -y, z (default) or -z.
+    #[serde(default)]
+    pub axis: Option<String>,
+    /// Degrees about the tip after that, counterclockwise seen from it.
+    #[serde(default)]
+    pub roll: f64,
+    /// World metres to move the origin from the middle of the fist.
+    #[serde(default)]
+    pub offset: Option<[f64; 3]>,
+    /// The frame of `clip` where all this is true. Default: its middle.
+    /// Without clip it is the rest pose.
+    #[serde(default)]
+    pub frame: Option<f64>,
 }
 
 /// The part of space beyond a point on the line between two bones.
@@ -211,13 +243,15 @@ pub struct RigArgs {
     pub action: RigAction,
     /// Skinned meshes, or their armature for all of its meshes: names or
     /// globs. deform and merge always cover every mesh of the armature. For
-    /// bind: the meshes to bind.
+    /// bind and attach: the objects to bind or hang. For held: what hangs, or
+    /// the armature for all of it.
     #[serde(default)]
     pub objects: Vec<String>,
     /// Bone names or globs.
     #[serde(default)]
     pub bones: Vec<String>,
-    /// For create: the name of the new armature. For bind: the armature.
+    /// For create: the name of the new armature. For bind and attach: the
+    /// armature.
     #[serde(default)]
     pub armature: Option<String>,
     /// For create and add_bones.
@@ -236,7 +270,7 @@ pub struct RigArgs {
     /// The bone that receives: for assign and merge, the target; for remove
     /// and deform, where vertices left with no weight go (default: the
     /// nearest deforming ancestor of the bone they lost); for bind, the only
-    /// bone that moves the meshes.
+    /// bone that moves the meshes; for attach, the bone that carries.
     #[serde(default)]
     pub to: Option<String>,
     /// Default: every vertex.
@@ -261,15 +295,19 @@ pub struct RigArgs {
     /// For deform: true or false.
     #[serde(default)]
     pub enabled: Option<bool>,
-    /// For stretch: the action to play (default: the current one).
+    /// For stretch and held: the action to play (default: the current one).
+    /// For attach: the one of hold.frame.
     #[serde(default)]
     pub clip: Option<String>,
-    /// For stretch: frames to sample over the clip (default 24, max 250).
+    /// For stretch and held: frames to sample over the clip (default 24, max 250).
     #[serde(default)]
     pub samples: Option<usize>,
     /// For curl.
     #[serde(default)]
     pub curl: Option<RigCurl>,
+    /// For attach.
+    #[serde(default)]
+    pub hold: Option<RigHold>,
     /// Report what would change, without changing it.
     #[serde(default)]
     pub dry_run: bool,
@@ -278,7 +316,16 @@ pub struct RigArgs {
 impl RigArgs {
     /// True when the call changes the scene.
     pub fn mutates(&self) -> bool {
-        !self.dry_run && !matches!(self.action, RigAction::Report | RigAction::Stretch)
+        !self.dry_run
+            && !matches!(
+                self.action,
+                RigAction::Report | RigAction::Stretch | RigAction::Held
+            )
+    }
+
+    /// True for the actions of the `repair` capability.
+    pub fn needs_repair(&self) -> bool {
+        matches!(self.action, RigAction::Attach | RigAction::Held)
     }
 
     /// True when the call uses what a bridge without the `masks` capability
@@ -305,6 +352,8 @@ mod tests {
     fn only_edits_mutate() {
         assert!(!args(json!({"objects": ["Body"]})).mutates());
         assert!(!args(json!({"action": "stretch"})).mutates());
+        assert!(!args(json!({"action": "held"})).mutates());
+        assert!(args(json!({"action": "attach"})).mutates());
         assert!(args(json!({"action": "merge"})).mutates());
         assert!(args(json!({"action": "curl"})).mutates());
         for action in RigAction::SKELETON {
@@ -347,6 +396,7 @@ mod tests {
             json!({"select": {"above": {"from": "Neck", "to": "Head", "untli": 1}}}),
             json!({"new_bones": [{"name": "A", "tail": [0, 0, 1], "parnet": "B"}]}),
             json!({"curl": {"keep_gruop": "Thumb"}}),
+            json!({"hold": {"aims": [0, 0, 1]}}),
             json!({"curl": {"keep": {"bound": []}}}),
         ] {
             assert!(

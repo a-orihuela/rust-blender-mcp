@@ -282,6 +282,9 @@ pub fn run(py: Python<'_>, a: &CheckArgs) -> OpResult {
         return crate::ops::heavy::run(py, a);
     }
     let objects = targets(py, &a.objects)?;
+    if a.profile == CheckProfile::Generated {
+        return crate::ops::repair::generated::run(py, &objects);
+    }
     if objects.is_empty() {
         return Ok(Reply::text("No mesh objects to check."));
     }

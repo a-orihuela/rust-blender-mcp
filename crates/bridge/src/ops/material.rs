@@ -10,7 +10,7 @@ use bmcp_proto::{MaterialAction, MaterialArgs, NodeSpec, Reply};
 use pyo3::prelude::*;
 use serde_json::{Map, Value, json};
 
-mod resize;
+pub(crate) mod resize;
 
 /// channel, node id, Principled input, holds data rather than colour.
 const CHANNELS: &[(&str, &str, &str, bool)] = &[
@@ -1085,6 +1085,7 @@ pub fn run(py: Python<'_>, a: &MaterialArgs) -> OpResult {
         MaterialAction::Manifest => material_inv::manifest(py, a),
         MaterialAction::Replace => replace(py, a),
         MaterialAction::Textures => textures(py, a),
+        MaterialAction::Paint => crate::ops::repair::paint::run(py, a),
         MaterialAction::Assign => {
             let name = a
                 .name
