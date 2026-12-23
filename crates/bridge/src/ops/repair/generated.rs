@@ -31,6 +31,7 @@ pub fn run(py: Python<'_>, objects: &[Obj<'_>]) -> OpResult {
     scope.set_item("bmesh", py.import("bmesh")?)?;
     scope.set_item("OBJECTS", meshes)?;
     run_source(py, HOLES, &scope)?;
+    run_source(py, NAMES, &scope)?;
     run_source(py, FIND, &scope)?;
     let found: Found = py
         .eval(

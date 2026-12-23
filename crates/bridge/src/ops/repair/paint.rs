@@ -57,6 +57,23 @@ struct Sheet<'py> {
     tris: Vec<Tri>,
 }
 
+/// Why an image is not for painting. As in resize: a still in its place would
+/// lose what it is.
+fn unfit(image: &Obj<'_>) -> PyResult<Option<String>> {
+    let kind = image.string("source")?;
+    Ok(if image.opt("library")?.is_some() {
+        Some("linked from another .blend".into())
+    } else if !matches!(kind.as_str(), "FILE" | "GENERATED") {
+        Some(format!("of the kind {}", kind.to_lowercase()))
+    } else if image.string("type")? == "MULTILAYER" {
+        Some("of the kind multilayer".into())
+    } else if image.g("size")?.extract::<Vec<i64>>()?.contains(&0) {
+        Some("whose file is missing".into())
+    } else {
+        None
+    })
+}
+
 /// The triangles of a mesh in world space, by the image they show; those that
 /// show none count for where the line lands.
 fn read<'py>(
@@ -68,6 +85,13 @@ fn read<'py>(
 ) -> Result<(), OpErr> {
     let mesh = o.g("data")?;
     let world = matrix(o)?;
+    // A mirrored object shows its faces the other way round.
+    let mirrored = o
+        .g("matrix_world")?
+        .call_method0("determinant")?
+        .extract::<f64>()?
+        < 0.0;
+    let turn = |k: usize| if mirrored { 2 - k } else { k };
     let verts = mesh.g("vertices")?;
     let co = foreach_get_f32(&verts, "co", verts.len()? * 3)?;
     let points: Vec<[f64; 3]> = co
@@ -96,7 +120,7 @@ fn read<'py>(
             continue;
         }
         let places = |t: usize| -> [[f64; 3]; 3] {
-            std::array::from_fn(|k| points[corners[t * 3 + k] as usize])
+            std::array::from_fn(|k| points[corners[t * 3 + turn(k)] as usize])
         };
         all.extend(mine.iter().map(|t| places(*t)));
         let mat = match mats.get(slot) {
@@ -112,6 +136,10 @@ fn read<'py>(
             without.push(format!("'{}' {why}", name()));
             continue;
         };
+        if let Some(why) = unfit(&image)? {
+            without.push(format!("'{}' has an image {why}", name()));
+            continue;
+        }
         let layers = mesh.g("uv_layers")?;
         let layer = match map {
             Some(m) => layers.call_method1("get", (m,))?,
@@ -141,7 +169,7 @@ fn read<'py>(
         sheet.tris.extend(mine.iter().map(|t| Tri {
             at: places(*t),
             px: std::array::from_fn(|k| {
-                let l = loops[t * 3 + k] as usize * 2;
+                let l = loops[t * 3 + turn(k)] as usize * 2;
                 [f64::from(uv[l]) * size[0], f64::from(uv[l + 1]) * size[1]]
             }),
         }));

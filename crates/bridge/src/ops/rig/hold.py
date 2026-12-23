@@ -1,4 +1,4 @@
-# rig action=attach and held. The caller plays the clip; this reads the pose.
+# rig action=attach and held. Runs after names.py. The caller plays the clip; this reads the pose.
 import math
 
 import bpy
@@ -20,6 +20,10 @@ def now_of(arm, name):
     if arm.data.pose_position == "REST":
         return arm.matrix_world @ b.matrix_local
     return arm.matrix_world @ arm.pose.bones[name].matrix
+
+
+def size(m):
+    return max(abs(s) for s in m.to_scale())
 
 
 def moved_by(arm, name):
@@ -77,7 +81,7 @@ class Body:
             return Vector((0, half, 0)), half
         local = (np.array(rest_of(self.arm, name).inverted_safe()) @ mine.T).T[:, :3]
         lo, hi = local.min(0), local.max(0)
-        scale = max(rest_of(self.arm, name).to_scale())
+        scale = size(rest_of(self.arm, name))
         return Vector((lo + hi) / 2), float((hi - lo).max() / 2 * scale)
 
 
@@ -141,8 +145,8 @@ class Item:
         self.tree = BVHTree.FromPolygons(points, faces) if faces else None
         self.origin = back @ o.matrix_world.translation
         self.tip = (back.to_3x3() @ o.matrix_world.to_3x3() @ Vector(axis)).normalized()
-        self.hand = self.bone.lower().endswith("hand")
-        self.hands = [b.name for b in arm.data.bones if b.name.lower().endswith("hand") and b.name != self.bone] if self.hand else []
+        self.hand = is_part(self.bone, "hand")
+        self.hands = [b.name for b in arm.data.bones if is_part(b.name, "hand") and b.name != self.bone] if self.hand else []
         self.grasps = {n: body.grasp(n) for n in [self.bone, *self.hands]}
         # The arm that carries it is meant to touch it.
         near = moved_by(arm, self.bone)
@@ -157,7 +161,7 @@ class Item:
         """From the middle of a hand to the object, in metres."""
         at = now_of(self.arm, self.bone).inverted_safe() @ now_of(self.arm, name) @ self.grasps[name][0]
         d = self.tree.find_nearest(at)[3]
-        return d * max(now_of(self.arm, self.bone).to_scale())
+        return d * size(now_of(self.arm, self.bone))
 
     def look(self, frame, posed, ground):
         world = now_of(self.arm, self.bone)
@@ -181,7 +185,7 @@ class Item:
 
     def result(self):
         middle, reach = self.grasps[self.bone]
-        scale = max(now_of(self.arm, self.bone).to_scale())
+        scale = size(now_of(self.arm, self.bone))
         return {
             "name": self.o.name,
             "hand": self.hand,

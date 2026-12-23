@@ -1,4 +1,4 @@
-# measure action=check profile=generated. Runs after holes.py, with OBJECTS, bm
+# measure action=check profile=generated. Runs after holes.py and names.py, with OBJECTS, bm
 # and bmesh; leaves `report`, one entry for each object:
 # (name, summary, [(level, text, data)]).
 import math
@@ -106,9 +106,8 @@ def afloat(parts, size):
     return [(g, min(gap(i, j) for i in g for j in rest)) for g in out.values()]
 
 
-def bone(arm, end):
-    """The bone whose name ends so, whatever its prefix."""
-    return next((b for b in arm.data.bones if b.name.lower().endswith(end)), None)
+def bone(arm, part):
+    return next((b for b in arm.data.bones if is_part(b.name, part)), None)
 
 
 def skin(o, arm, places, say):
@@ -134,7 +133,7 @@ def skin(o, arm, places, say):
         end = next((b for b in arm.data.bones if "headtop" in b.name.lower()), None)
         top = (world @ end.head_local).z if end else max(p.z for p in places)
         region = np.array([p.z > base + 0.15 * (top - base) for p in places])
-        own = {head.name} | {b.name for b in arm.data.bones if b.name.lower().endswith("neck")}
+        own = {head.name} | {b.name for b in arm.data.bones if is_part(b.name, "neck")}
         sums = weights[region].sum(0)
         whole = sums.sum()
         pull = sorted(((sums[i] / whole, names[i]) for i in range(len(names)) if names[i] not in own and sums[i] > 0), reverse=True) if whole > 0 else []
@@ -144,7 +143,7 @@ def skin(o, arm, places, say):
             say("WARN", "%d%% of the weight at the height of the face is not of '%s' (%s), so a clip deforms it, unless arms or a collar are as high: prove it with rig action=stretch and follow \"Repairing a face\" in docs/rig.md (help tool=rig)" % (round(share * 100), head.name, who), {"defect": "face", "share": round(share, 4), "bones": [b for _, b in pull[:4]]})
     hands = []
     for b in arm.data.bones:
-        if not b.name.lower().endswith("hand") or b.name not in names:
+        if not is_part(b.name, "hand") or b.name not in names:
             continue
         fingers = [c for c in b.children_recursive if c.name in names and weights[:, names.index(c.name)].any()]
         if not fingers and (weights[:, names.index(b.name)] > 0.5).any():
@@ -162,7 +161,7 @@ for o in OBJECTS:
     bm = bmesh.new()
     bm.from_mesh(o.data)
     world = o.matrix_world
-    scale = max(world.to_scale()) or 1.0
+    scale = max(abs(s) for s in world.to_scale()) or 1.0
     if not bm.faces:
         bm.free()
         report.append((o.name, "no faces", []))

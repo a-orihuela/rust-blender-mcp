@@ -12,6 +12,7 @@ pub mod generated;
 pub mod paint;
 
 pub(crate) const HOLES: &str = include_str!("repair/holes.py");
+pub(crate) const NAMES: &str = include_str!("repair/names.py");
 pub(crate) const FILL: &str = include_str!("repair/fill.py");
 
 /// Runs a source of ours in `scope`.

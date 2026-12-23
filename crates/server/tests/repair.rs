@@ -269,6 +269,22 @@ assert image.packed_file and not image.is_dirty"
         call("Bare", false),
         "Materials without an image",
     );
+    // Mirrored, the wall in front still looks to the front.
+    m.ok(
+        "exec",
+        json!({"code": "o = D.objects['Walls']\no.scale = (-1, 1, 1)\no.location.x = 1"}),
+    );
+    m.ok("material", call("Walls", false));
+    m.check(&format!(
+        "{PICTURE}\nassert at(32, 32) == [1, 0, 0] and max(x for x, y in marked) < 52"
+    ));
+    m.ok("undo", json!({}));
+    m.ok(
+        "exec",
+        json!({"code": "D.images['Skin'].source = 'SEQUENCE'"}),
+    );
+    m.refused("material", call("Walls", false), "of the kind sequence");
+    m.ok("undo", json!({}));
     let mut off = call("Walls", false);
     off["stroke"]["points"] = json!([[5, 0, 0.5]]);
     m.refused("material", off, "stroke.points[0] has no surface");
@@ -286,6 +302,7 @@ fn the_defects_of_a_generated_model_are_listed_with_their_repair() {
         r#"
 body = grid((-1, -1, 0), (1, 1, 2), 4)
 split("Clean", body)
+split("Inside", body).scale = (-1, -1, -1)
 split("Crumbs", grid((-1, -1, 0), (1, 1, 2), 8) + grid((1.5, 0, 1), (1.6, .1, 1.1), 1))
 split("Broken", grid((-.1, -.1, 0), (.1, .1, 1), 4) + grid((-.1, -.1, 1.2), (.1, .1, 2), 4))
 split("Turned", [q[::-1] if near(middle(q), (.25, .25, 2)) else q for q in body])
@@ -296,6 +313,7 @@ split("Wig", [q for q in body if middle(q).z > 0])
     );
     for (name, want, says) in [
         ("Clean", vec![], "  ok"),
+        ("Inside", vec![], "  ok"),
         ("Broken", vec!["floating"], "generate the model again"),
         ("Turned", vec!["flipped"], "face_orientation"),
         ("Eye", vec!["filled_opening"], "no hole to fill"),
@@ -508,6 +526,13 @@ fn held_tells_the_wrong_hand_and_the_ground() {
     let (list, text) = faults(&mut m);
     assert_eq!(list, ["wrong_hand"], "{text}");
     assert!(text.contains("to=RightHand hold={}"), "{text}");
+
+    // Whatever stands after "hand" in the names.
+    let rename = |a: &str, b: &str, c: &str, d: &str| json!({"code": format!("b = D.objects['Rig'].data.bones\nb['{a}'].name = '{b}'\nb['{c}'].name = '{d}'")});
+    m.ok("exec", rename("LeftHand", "hand.L", "RightHand", "hand.R"));
+    let (list, text) = faults(&mut m);
+    assert_eq!(list, ["wrong_hand"], "{text}");
+    m.ok("exec", rename("hand.L", "LeftHand", "hand.R", "RightHand"));
 
     // In no hand at all.
     m.ok(

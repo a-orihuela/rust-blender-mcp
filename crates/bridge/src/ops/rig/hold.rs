@@ -2,7 +2,7 @@
 //! and places; this plays the clip and says what is wrong.
 
 use super::*;
-use crate::ops::repair::run_source;
+use crate::ops::repair::{NAMES, run_source};
 use bmcp_proto::RigHold;
 use pyo3::types::PyDict;
 
@@ -79,6 +79,7 @@ struct Helper<'py> {
 impl<'py> Helper<'py> {
     fn new(py: Python<'py>, rig: &Rig<'py>) -> Result<Self, OpErr> {
         let scope = PyDict::new(py);
+        run_source(py, NAMES, &scope)?;
         run_source(py, HOLD, &scope)?;
         let meshes = bound_meshes(py, &rig.data)?;
         let body = Self::find(&scope, "Body")?.call1((&rig.arm, meshes))?;
