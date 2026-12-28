@@ -14,7 +14,7 @@
     { "id": "proto-sin-motores", "texto": "proto no usa Python, MCP ni Tokio", "tipo": "externas", "capa": "proto", "prohibidas": ["pyo3", "rmcp", "tokio", "anyhow"] },
     { "id": "server-sin-python", "texto": "server no usa pyo3: Python solo está en bridge", "tipo": "externas", "capa": "server", "prohibidas": ["pyo3"] },
     { "id": "bridge-ligero", "texto": "bridge no usa rmcp, Tokio ni anyhow: sus errores son OpErr", "tipo": "externas", "capa": "bridge", "prohibidas": ["rmcp", "tokio", "anyhow"] },
-    { "id": "geom-sin-es", "texto": "geom no toca disco, red ni procesos", "tipo": "patrones", "capa": "geom", "regex": "std::(fs|net|process)" }
+    { "id": "geom-sin-es", "texto": "geom no toca disco, red ni procesos", "tipo": "patrones", "capa": "geom", "regex": "std::(fs|net|process)\\b|std::\\{[^;]*\\b(fs|net|process)\\b" }
   ],
   "juicio": [
     "La lógica pura (geometría, píxeles, pesos) va en geom con prueba unitaria; bridge solo lee y escribe en Blender",
