@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-22
-commit: 5f45fca
+updated: 2026-12-28
+commit: f80899d
 ---
 
 # rust-blender-mcp (fork)
@@ -10,6 +10,7 @@ Fork de `EL4CTEO/rust-blender-mcp`: servidor MCP de Blender en Rust. Aquí se a�
 Reglas en `CLAUDE.md`; archivos del original modificados, en `FORK.md`.
 
 ## Mapa
+- Arquitectura: ver `arquitectura.md` (crates, dependencias permitidas, errores); reglas de revisión en `REVIEW.md`.
 - Añadir una herramienta: argumentos en `crates/proto/src/<x>.rs`; ganchos en `crates/proto/src/args.rs` (`Op`, `name`,
   `mutates`, `BATCH_OPS`, `BatchStep::to_op`), `crates/bridge/src/ops/mod.rs` (`undo_label`, `run_body`),
   `crates/server/src/tools.rs` (método `#[tool]`) y `crates/server/src/instructions.md`.
@@ -53,6 +54,7 @@ Reglas en `CLAUDE.md`; archivos del original modificados, en `FORK.md`.
 
 ## Comandos
 - verify: cargo test --workspace --locked
+- sensibles: ^crates/bridge/src/(guard|transport|runtime|ops/exec)\.rs$|^crates/server/src/(sessions|setup|assets|client)\.rs$|^crates/server/src/(assets/|bridge\.sha256$)|^crates/server/extension/|^npm/|^\.github/workflows/|^\.mcp\.json$
 - Antes del PR, lo mismo que la CI: `cargo fmt --all -- --check` y `cargo clippy --workspace --all-targets --locked -- -D warnings`
 - e2e (necesita Blender; ~1,5 min ya compilado): `cargo build --release --workspace --locked` y después
   `cargo test --release -p rust-blender-mcp --locked -- --ignored --test-threads 4`

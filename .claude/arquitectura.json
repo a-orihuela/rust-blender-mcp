@@ -1,0 +1,25 @@
+{
+  "capas": {
+    "proto": "crates/proto/src/",
+    "geom": "crates/geom/src/",
+    "bridge": "crates/bridge/src/",
+    "server": "crates/server/src/"
+  },
+  "reglas": [
+    { "id": "proto-base", "texto": "proto no depende de ningún otro crate del workspace", "tipo": "dependencias", "de": "proto", "puede": [] },
+    { "id": "geom-aislado", "texto": "geom no depende de ningún otro crate del workspace", "tipo": "dependencias", "de": "geom", "puede": [] },
+    { "id": "bridge-server", "texto": "bridge solo depende de proto y geom, nunca de server", "tipo": "dependencias", "de": "bridge", "puede": ["proto", "geom"] },
+    { "id": "server-proto", "texto": "server solo depende de proto: habla con el puente por el protocolo", "tipo": "dependencias", "de": "server", "puede": ["proto"] },
+    { "id": "geom-sin-externas", "texto": "geom no usa crates externos", "tipo": "externas", "capa": "geom", "permitidas": [] },
+    { "id": "proto-sin-motores", "texto": "proto no usa Python, MCP ni Tokio", "tipo": "externas", "capa": "proto", "prohibidas": ["pyo3", "rmcp", "tokio", "anyhow"] },
+    { "id": "server-sin-python", "texto": "server no usa pyo3: Python solo está en bridge", "tipo": "externas", "capa": "server", "prohibidas": ["pyo3"] },
+    { "id": "bridge-ligero", "texto": "bridge no usa rmcp, Tokio ni anyhow: sus errores son OpErr", "tipo": "externas", "capa": "bridge", "prohibidas": ["rmcp", "tokio", "anyhow"] },
+    { "id": "geom-sin-es", "texto": "geom no toca disco, red ni procesos", "tipo": "patrones", "capa": "geom", "regex": "std::(fs|net|process)" }
+  ],
+  "juicio": [
+    "La lógica pura (geometría, píxeles, pesos) va en geom con prueba unitaria; bridge solo lee y escribe en Blender",
+    "Un error esperado en bridge se devuelve con invalid() o denied(); unwrap/expect solo para invariantes internas, nunca sobre argumentos o datos de la escena",
+    "Mientras server atiende MCP por stdio no se escribe en stdout: println! solo en los subcomandos de main.rs y setup.rs",
+    "Lo nuevo del fork va en archivos propios, con el mínimo gancho en los del original"
+  ]
+}
